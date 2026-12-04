@@ -17,7 +17,8 @@
     "test:e2e": "pnpm build:packages && playwright test && playwright test --config playwright.round.config.ts",
     "verify": "pnpm lint && pnpm typecheck && pnpm test && pnpm build",
     "format": "prettier --write .",
-    "format:check": "prettier --check ."
+    "format:check": "prettier --check .",
+    "load": "pnpm build:packages && tsx apps/server/scripts/load.ts"
   },
   "devDependencies": {
     "@playwright/test": "1.65.2",
