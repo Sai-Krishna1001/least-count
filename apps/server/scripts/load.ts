@@ -38,7 +38,12 @@ interface LoadRoom {
   clients: LoadClient[];
 }
 
-function readInt(name: string, fallback: number, min: number, max = Number.MAX_SAFE_INTEGER): number {
+function readInt(
+  name: string,
+  fallback: number,
+  min: number,
+  max = Number.MAX_SAFE_INTEGER,
+): number {
   const raw = process.env[name];
   if (raw === undefined || raw.trim() === "") return fallback;
   const value = Number(raw);
@@ -111,11 +116,7 @@ async function connectRoom(sdk: ColyseusSDK, index: number): Promise<LoadRoom> {
     20_000,
   );
   clients[0]!.room.send("start", {});
-  await waitUntil(
-    () => host.room.state.phase === "playing",
-    `room ${index} to start`,
-    20_000,
-  );
+  await waitUntil(() => host.room.state.phase === "playing", `room ${index} to start`, 20_000);
   await waitUntil(
     () => clients.every((client) => (client.hand?.cards.length ?? 0) === 5),
     `room ${index} hands`,

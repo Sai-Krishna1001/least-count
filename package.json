@@ -15,10 +15,11 @@
     "lint": "pnpm -r --if-present lint && eslint tests",
     "test": "pnpm -r --if-present test",
     "test:e2e": "pnpm build:packages && playwright test && playwright test --config playwright.round.config.ts",
-    "verify": "pnpm lint && pnpm typecheck && pnpm test && pnpm build",
+    "verify": "pnpm format:check && pnpm lint && pnpm typecheck && pnpm test && pnpm build",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
-    "load": "pnpm build:packages && tsx apps/server/scripts/load.ts"
+    "load": "pnpm build:packages && tsx apps/server/scripts/load.ts",
+    "screenshots": "pnpm build:packages && playwright test --config playwright.screenshots.config.ts"
   },
   "devDependencies": {
     "@playwright/test": "1.65.2",

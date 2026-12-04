@@ -1,0 +1,35 @@
+name: Deploy server
+
+# Manual deployment for the stateful Colyseus server. The web app deploys from
+# Vercel's Git integration; this workflow only ships the game server to Fly.io.
+on:
+  workflow_dispatch:
+    inputs:
+      app:
+        description: Fly.io app name (must match fly.toml)
+        required: true
+        default: least-count-server
+
+concurrency:
+  group: deploy-server
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    name: Deploy to Fly.io
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install flyctl
+        uses: superfly/flyctl-actions/setup-flyctl@master
+
+      - name: Deploy
+        run: flyctl deploy --remote-only --app "${{ inputs.app }}"
+        env:
+          FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
