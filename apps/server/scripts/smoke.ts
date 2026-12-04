@@ -138,10 +138,7 @@ async function main(): Promise<void> {
   const result = parseJson<PublicRoundResult | null>(host.state.lastRound, null);
   assert(result !== null, "round result is published");
   assert(Object.keys(result.hands).length === 2, "both hands are revealed in the result");
-  assert(
-    Object.keys(result.totals).length === 2,
-    "both hand totals are revealed in the result",
-  );
+  assert(Object.keys(result.totals).length === 2, "both hand totals are revealed in the result");
 
   console.log("smoke OK:", {
     roomId: host.roomId,

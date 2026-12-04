@@ -85,11 +85,7 @@ export async function startServer(env: Record<string, string>): Promise<RunningS
   throw new Error(`Server did not become healthy in time:\n${output}`);
 }
 
-export function waitUntil(
-  check: () => boolean,
-  label: string,
-  timeoutMs = 8_000,
-): Promise<void> {
+export function waitUntil(check: () => boolean, label: string, timeoutMs = 8_000): Promise<void> {
   return new Promise((resolve, reject) => {
     if (check()) {
       resolve();

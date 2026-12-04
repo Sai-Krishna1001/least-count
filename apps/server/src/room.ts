@@ -568,7 +568,10 @@ export class LeastCountRoom extends Room<{ state: LeastCountState }> {
       if (event.type === "called") {
         const player = this.state.players.get(event.playerId);
         if (player) {
-          this.broadcast("notice", { level: "info", message: `${player.name} called Least Count.` });
+          this.broadcast("notice", {
+            level: "info",
+            message: `${player.name} called Least Count.`,
+          });
         }
       } else if (event.type === "player_eliminated") {
         const player = this.state.players.get(event.playerId);

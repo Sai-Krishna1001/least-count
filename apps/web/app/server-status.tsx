@@ -40,7 +40,11 @@ export function ServerStatus() {
   }, []);
 
   const label =
-    status === "online" ? "Table server online" : status === "offline" ? "Table server offline" : "Checking table server";
+    status === "online"
+      ? "Table server online"
+      : status === "offline"
+        ? "Table server offline"
+        : "Checking table server";
 
   return (
     <span className={`status status-${status}`} role="status" aria-live="polite">

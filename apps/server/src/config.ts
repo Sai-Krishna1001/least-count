@@ -3,7 +3,9 @@ function readInt(name: string, fallback: number, min: number): number {
   if (raw === undefined || raw.trim() === "") return fallback;
   const value = Number(raw);
   if (!Number.isInteger(value) || value < min) {
-    console.warn(`[least-count] ignoring invalid ${name}=${JSON.stringify(raw)}; using ${fallback}`);
+    console.warn(
+      `[least-count] ignoring invalid ${name}=${JSON.stringify(raw)}; using ${fallback}`,
+    );
     return fallback;
   }
   return value;
