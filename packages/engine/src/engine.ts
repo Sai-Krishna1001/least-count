@@ -408,7 +408,7 @@ function applyActionMutable(state: GameState, action: GameAction): GameEvent[] {
         type: "drew",
         playerId: player.id,
         source: action.source,
-        cardId: action.source === "discard" ? cardId : null,
+        cardId,
       });
       return events;
     }

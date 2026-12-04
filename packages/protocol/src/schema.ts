@@ -45,6 +45,7 @@ export const LeastCountState = schema(
     turnSeat: t.int16(),
     turnStage: t.string(),
     turnDeadline: t.number(),
+    serverTime: t.number(),
     turnLimit: t.uint16(),
     turnsTaken: t.uint16(),
     drawCount: t.uint16(),
