@@ -32,12 +32,19 @@ Healthy server response:
 See [DEPLOYMENT.md](DEPLOYMENT.md). Short version:
 
 ```bash
-fly deploy                       # server
-git push origin main             # web via Vercel Git integration
+fly deploy --app least-count      # server
+# web (the Vercel project is deployed via CLI until Git integration is connected)
+pnpm dlx vercel pull --yes --environment=production
+pnpm dlx vercel build --prod
+pnpm dlx vercel deploy --prebuilt --prod
 ```
 
+Once the Vercel GitHub app has access to the repository, `vercel git connect` enables push-to-deploy;
+see [Deployment](DEPLOYMENT.md#2-deploy-the-web-app-to-vercel).
+
 After any deploy, verify a real round: create a table, join from a second device, ready both, start,
-draw/discard, call, confirm the result and the next round.
+draw/discard, call, confirm the result and the next round. `pnpm test:live` automates the public
+deployment smoke (connection, private hands, and one authoritative turn).
 
 ## Triage
 

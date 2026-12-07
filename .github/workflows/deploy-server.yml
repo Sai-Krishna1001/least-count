@@ -8,7 +8,7 @@ on:
       app:
         description: Fly.io app name (must match fly.toml)
         required: true
-        default: least-count-server
+        default: least-count
 
 concurrency:
   group: deploy-server

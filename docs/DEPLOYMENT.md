@@ -147,5 +147,5 @@ locked to one origin.
 
 - **Web:** Vercel → Deployments → choose the previous deployment → Promote to Production.
 - **Server:** `fly releases` then `fly releases rollback <version>`, or redeploy a known-good image:
-  `fly deploy --image registry.fly.io/least-count-server:<tag>`.
+  `fly deploy --image registry.fly.io/least-count:<tag>`.
 - A server rollback drops live rooms; players must create/join again.
