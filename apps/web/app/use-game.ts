@@ -184,7 +184,7 @@ export function useGame() {
   const leavingRef = useRef(false);
   const noticeIdRef = useRef(0);
   const noticeTimersRef = useRef<Set<number>>(new Set());
-  const actionLockRef = useRef(0);
+  const lastActionRef = useRef<{ key: string; at: number } | null>(null);
   const lastStoredTokenRef = useRef<string | null>(null);
 
   const [roomId, setRoomId] = useState("");
@@ -420,12 +420,17 @@ export function useGame() {
     roomRef.current?.send("start", {});
   }, []);
 
-  const sendAction = useCallback((message: unknown) => {
+  const sendAction = useCallback((message: { type: string; source?: string; cardId?: string }) => {
     const room = roomRef.current;
     if (!room) return;
+
+    // Suppress double-clicks of the same action without dropping a legitimate
+    // draw followed immediately by a discard (different action keys).
+    const key = message.type === "discard" ? "discard" : `${message.type}:${message.source ?? ""}`;
     const now = Date.now();
-    if (now < actionLockRef.current) return;
-    actionLockRef.current = now + 300;
+    const last = lastActionRef.current;
+    if (last && last.key === key && now - last.at < 300) return;
+    lastActionRef.current = { key, at: now };
     room.send("action", message);
   }, []);
 

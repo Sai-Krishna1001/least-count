@@ -42,7 +42,7 @@ export default defineConfig({
       env: {
         PORT: String(SERVER_PORT),
         WEB_ORIGIN: WEB_URL,
-        TURN_TIMEOUT_MS: "8000",
+        TURN_TIMEOUT_MS: "20000",
         BOT_TAKEOVER_MS: "30000",
         BOT_MOVE_DELAY_MS: "100",
         RECONNECT_SECONDS: "30",
