@@ -4,7 +4,8 @@ A real-time, server-authoritative, hidden-information card game for **2–6 play
 five-card hand as cheap as possible, then call **Least Count** before anyone else — but a call only
 wins if your hand is strictly lower than every other hand.
 
-- Live app: _deployment credentials pending; see [Deployment](docs/DEPLOYMENT.md)_
+- Live app: <https://least-count-sooty.vercel.app>
+- Game server: <https://least-count.fly.dev/health>
 - Rules: [docs/RULES.md](docs/RULES.md)
 - Architecture: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
 - Testing: [docs/TESTING.md](docs/TESTING.md)
@@ -77,6 +78,7 @@ pnpm build          # production build of every package
 pnpm verify         # format check, lint, typecheck, unit/integration tests, build
 pnpm test           # Vitest: engine, simulation, server integration
 pnpm test:e2e       # Playwright desktop + mobile suites
+pnpm test:live      # browser smoke against the deployed Vercel + Fly URLs
 pnpm load           # real-server load harness (defaults: 10 rooms x 6 players x 20s)
 pnpm format         # rewrite formatting
 ```

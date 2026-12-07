@@ -9,6 +9,7 @@ production builds; `pnpm test:e2e` runs the browser suites, and `pnpm load` exer
 pnpm verify        # format:check + lint + typecheck + unit/integration + build
 pnpm test          # Vitest only
 pnpm test:e2e      # Playwright desktop/mobile match suites + non-terminal round suite
+pnpm test:live     # Playwright smoke against the deployed Vercel + Fly URLs
 pnpm load          # 10 rooms x 6 players x 20s by default
 pnpm screenshots   # regenerate docs/screenshots from the real UI
 ```
@@ -32,8 +33,8 @@ turns, and every match produces exactly one winner.
 
 ## 2. Server integration tests (`apps/server`)
 
-Three Vitest suites spawn a real Colyseus server on a free port with fast timings and connect real
-SDK clients:
+Four Vitest integration tests spawn a real Colyseus server on a free port with fast timings and
+connect real SDK or HTTP clients:
 
 1. **Lobby and a called round** — create/join, invalid action rejection, out-of-turn call rejection,
    private hands differ, call resolves the round, intermission, reconnect keeps the seat, bot
@@ -42,6 +43,8 @@ SDK clients:
    an eliminated player; the match crowns a winner.
 3. **Timeout and bot** — the 45-second (test-scaled) deadline auto-plays a complete turn, and a
    disconnected seat is taken over by the bot after the takeover window.
+4. **CORS** — with `WEB_ORIGIN` set, only that origin is advertised; a different request origin is
+   never echoed back, so browsers on other origins are blocked.
 
 These tests use the same authoritative room code as production; there is no mock server.
 
@@ -56,7 +59,7 @@ real UI and server validation.
 | desktop | `desktop.spec.ts` | create/join, ready/start, hidden-hand leak check, illegal caller check, draw/discard, call, match end, winner, elimination, seed, final hands, desktop layout overflow |
 | desktop | `desktop.spec.ts` | network offline → automatic reconnect, same five cards, no duplicate seat, full reload reclaims the seat                                                               |
 | desktop | `desktop.spec.ts` | home and lobby fit a 1366×768 viewport with no horizontal overflow                                                                                                     |
-| mobile  | `mobile.spec.ts`  | full called round from a Pixel 7 viewport, winner shown, no horizontal overflow at any step                                                                            |
+| mobile  | `mobile.spec.ts`  | offline reconnect keeps the seat and hand, then a called round to a match win and elimination on a Pixel 7 viewport, no horizontal overflow at any step                |
 | desktop | `round.spec.ts`   | a non-terminal round reveals all ten cards, shows the next-round countdown, and deals round two automatically                                                          |
 
 The desktop match suite runs with `ELIMINATION_THRESHOLD=1` so one called round ends the match
@@ -91,6 +94,28 @@ connection failures: 0 · state errors: 0
 
 CI runs a smaller profile (20 rooms x 3 players x 15s) to keep the job fast while still covering
 concurrent rooms.
+
+## 5. Live deployment smoke (`pnpm test:live`)
+
+`tests/live/live.spec.ts` runs the browser flow against the deployed URLs, without starting a local
+web or game server. It defaults to <https://least-count-sooty.vercel.app>; override the web URL with
+`LIVE_WEB_URL` and the expected socket origin with `NEXT_PUBLIC_GAME_SERVER_URL`.
+
+Recorded result against the live deployment:
+
+```
+1 passed (11.1s)
+health: HTTP 200
+Table server online: visible
+two contexts created and joined one table
+five unique private cards each, no shared IDs, no opponent card IDs in the DOM
+draw + discard accepted by the Fly server
+websocket: wss://least-count.fly.dev
+console errors: 0
+```
+
+CORS was checked separately with `OPTIONS /matchmake/joinOrCreate/least_count`: the configured
+origin is advertised, while a different `Origin` header is never echoed back.
 
 ## Manual smoke test
 
