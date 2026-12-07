@@ -327,4 +327,25 @@ describe("least count room", () => {
 
     await closeAll([host, guest]);
   }, 40_000);
+
+  it("allows only the configured web origin through matchmaking CORS", async () => {
+    const { server } = await launch({ WEB_ORIGIN: "https://allowed.example" });
+    const preflight = (origin: string) =>
+      fetch(`${server.url}/matchmake/joinOrCreate/${ROOM_NAME}`, {
+        method: "OPTIONS",
+        headers: {
+          Origin: origin,
+          "Access-Control-Request-Method": "POST",
+          "Access-Control-Request-Headers": "content-type",
+        },
+      });
+
+    const allowed = await preflight("https://allowed.example");
+    expect(allowed.status).toBe(204);
+    expect(allowed.headers.get("access-control-allow-origin")).toBe("https://allowed.example");
+
+    const denied = await preflight("https://evil.example");
+    expect(denied.headers.get("access-control-allow-origin")).not.toBe("https://evil.example");
+    expect(denied.headers.get("access-control-allow-origin")).toBe("https://allowed.example");
+  });
 });
