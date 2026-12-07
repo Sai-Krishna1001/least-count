@@ -2438,6 +2438,25 @@ input:focus-visible {
     gap: 22px;
   }
 
+  /* Keep the player name readable next to a full revealed hand on phones. */
+  .standing {
+    flex-wrap: wrap;
+  }
+
+  .standing-name {
+    flex: 1 1 30%;
+    min-width: 7ch;
+  }
+
+  .standing-score {
+    margin-left: auto;
+  }
+
+  .standing-hand {
+    order: 4;
+    flex-basis: 100%;
+  }
+
   .toast-stack {
     right: 10px;
     bottom: 10px;
