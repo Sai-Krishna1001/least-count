@@ -42,9 +42,10 @@ pnpm dlx vercel deploy --prebuilt --prod
 Once the Vercel GitHub app has access to the repository, `vercel git connect` enables push-to-deploy;
 see [Deployment](DEPLOYMENT.md#2-deploy-the-web-app-to-vercel).
 
-After any deploy, verify a real round: create a table, join from a second device, ready both, start,
-draw/discard, call, confirm the result and the next round. `pnpm test:live` automates the public
-deployment smoke (connection, private hands, and one authoritative turn).
+After any deploy, verify a real round: create a table, join from a second device, ready both, choose
+a target, start, draw/discard, drop a set where possible, and show when the hand is low enough. Confirm
+the result and the next round. `pnpm test:live` automates the public deployment smoke (connection,
+13-card private hands, and one authoritative turn).
 
 ## Triage
 
@@ -92,7 +93,7 @@ UI countdown. If it is frozen:
 
 - Check ack percentiles with the load harness against the deployed server:
   `LOAD_URL=https://<server-host> LOAD_ROOMS=5 LOAD_PLAYERS=6 LOAD_SECONDS=15 pnpm load`
-- The single-process baseline is ~350 actions/s at 20 rooms × 6 players with p99 4 ms locally.
+- The single-process baseline is ~380 actions/s at 20 rooms × 6 players with p99 5 ms locally.
   Network distance to the Fly region dominates real-world latency; pick a region near players.
 - Do not run multiple Fly machines without a Colyseus Redis driver. Rooms are pinned to the process
   that created them, and a second machine would not find them.
@@ -123,7 +124,7 @@ in-memory design. Check `fly logs` for the crash cause before redeploying.
 
 - Target one Fly machine, 512 MB shared CPU, for this build.
 - CI load profile: 20 rooms × 3 players × 15s.
-- Local verified profile: 20 rooms × 6 players (120 clients), 7,102 actions, p99 4 ms, zero rule
+- Local verified profile: 20 rooms × 6 players (120 clients), 7,680 actions, p99 5 ms, zero rule
   errors.
 - To scale beyond one process, add `@colyseus/redis-driver` + `@colyseus/redis-presence`, configure
   a Redis instance, and only then increase machine count. Reconnection tokens must resolve to the

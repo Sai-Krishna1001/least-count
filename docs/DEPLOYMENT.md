@@ -19,8 +19,9 @@ a Colyseus Redis presence/driver so a room and its reconnects stay pinned to one
 | Fly app | `least-count`                          | Fly.io |
 
 The deployed build was smoke-tested from a real browser: the home page reaches **Table server
-online**, two browser contexts create/join the same table, both receive five private cards, and a
-draw/discard turn is accepted by the Fly server with zero console errors. See
+online**, two browser contexts create/join the same table, both receive 13 private cards, and a
+draw/discard turn is accepted by the Fly server with zero console errors. The installed PWA opens
+standalone in landscape. See
 [Testing](TESTING.md#live-deployment-smoke).
 
 ## 1. Deploy the game server to Fly.io
@@ -63,8 +64,8 @@ Notes:
 - Fly's `auto_stop_machines = "suspend"` only stops a machine with no traffic. Open WebSockets keep
   it running, so a live match is not suspended mid-game. To avoid cold-start latency for the first
   player, set `min_machines_running = 1`.
-- To change room timings, set Fly environment variables such as `TURN_TIMEOUT_MS` or
-  `ELIMINATION_THRESHOLD`; see the table in the README.
+- To change room timings or the default target, set Fly environment variables such as
+  `TURN_TIMEOUT_MS`, `TURN_LIMIT_PER_PLAYER` or `TARGET_SCORE`; see the table in the README.
 
 ### Automated server deploy
 
@@ -132,9 +133,8 @@ and set `NEXT_PUBLIC_GAME_SERVER_URL` to the server's custom domain before redep
 | `BOT_MOVE_DELAY_MS`           | Fly          | no       | Default 900                         |
 | `RECONNECT_SECONDS`           | Fly          | no       | Default 300                         |
 | `ROUND_INTERMISSION_MS`       | Fly          | no       | Default 8000                        |
-| `ELIMINATION_THRESHOLD`       | Fly          | no       | Default 100                         |
-| `TURN_LIMIT_PER_PLAYER`       | Fly          | no       | Default 12                          |
-| `CALLER_PENALTY`              | Fly          | no       | Default 20                          |
+| `TURN_LIMIT_PER_PLAYER`       | Fly          | no       | Default 20                          |
+| `TARGET_SCORE`                | Fly          | no       | Default 100                         |
 
 ## Preview deployments
 

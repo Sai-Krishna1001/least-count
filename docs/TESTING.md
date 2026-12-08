@@ -16,31 +16,34 @@ pnpm screenshots   # regenerate docs/screenshots from the real UI
 
 ## 1. Engine unit tests (`packages/engine`)
 
-37 tests across four files:
+**45 tests across four files:**
 
-- **cards** — 108 unique card IDs, correct point values, stable identities.
+- **cards** — 106 unique card IDs, point values (joker = 0), rank helpers, 13-card hand size and the
+  10-point show limit.
 - **rng** — mulberry32 determinism, Fisher–Yates reproducibility and range.
-- **engine** — setup, dealer/turn rotation, call legality, tie-for-lowest failure, failed-call
-  penalty, turn limit, deck reshuffle, elimination, match winner, auto-turn policy, replay
-  equality, and rejection of illegal actions (out of turn, wrong stage, card not held).
+- **engine** — setup, dealer/turn rotation, the joker on top of the closed pile, all four turn
+  actions, drop legality, show threshold, valid and wrong shows, tie-for-lowest scoring, turn limit,
+  deck reshuffle, elimination, match target, match winner, auto-turn policy, replay equality, and
+  rejection of illegal actions (out of turn, wrong stage, card not held, drop not held, show above
+  10).
 - **simulation** — plays 10,000 complete seeded matches with a deterministic bot policy and asserts
   invariants after every action.
 
-The simulation covers roughly 232 turns and 6 rounds per match (about 7–8 seconds of CPU). Invariants
-include: exactly one card per physical card, hand sizes never exceed six or fall below five outside a
-round end, scores only ever increase, no action occurs out of turn, every round ends in bounded
-turns, and every match produces exactly one winner.
+The simulation covers roughly 130 turns and 3–4 rounds per match (about 13.5 seconds of CPU).
+Invariants include: exactly one card per physical card, hand sizes never leave the legal range,
+scores only ever increase, no action occurs out of turn, every round ends in bounded turns, every
+show is legal when attempted, and every match produces exactly one winner.
 
 ## 2. Server integration tests (`apps/server`)
 
 Four Vitest integration tests spawn a real Colyseus server on a free port with fast timings and
 connect real SDK or HTTP clients:
 
-1. **Lobby and a called round** — create/join, invalid action rejection, out-of-turn call rejection,
-   private hands differ, call resolves the round, intermission, reconnect keeps the seat, bot
-   takeover after disconnect.
-2. **Turn-limit elimination** — a round that reaches the turn cap produces the documented scores and
-   an eliminated player; the match crowns a winner.
+1. **Lobby, turns and transitions** — create/join, invalid action rejection, out-of-turn rejection,
+   13-card private hands, draw/open take and discard, a show rejection above the 10-point limit, a
+   turn-limit round, intermission, reconnect keeps the seat, and bot takeover after disconnect.
+2. **Turn-limit elimination** — repeated rounds at the turn cap apply the documented scores, eliminate
+   players at the target and crown a winner.
 3. **Timeout and bot** — the 45-second (test-scaled) deadline auto-plays a complete turn, and a
    disconnected seat is taken over by the bot after the takeover window.
 4. **CORS** — with `WEB_ORIGIN` set, only that origin is advertised; a different request origin is
@@ -54,23 +57,23 @@ Both projects run against a real Next dev server and a real Colyseus server star
 `webServer` array. No test-only shortcuts or seeded hands are used — every action goes through the
 real UI and server validation.
 
-| Project | Spec              | Coverage                                                                                                                                                               |
-| ------- | ----------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| desktop | `desktop.spec.ts` | create/join, ready/start, hidden-hand leak check, illegal caller check, draw/discard, call, match end, winner, elimination, seed, final hands, desktop layout overflow |
-| desktop | `desktop.spec.ts` | network offline → automatic reconnect, same five cards, no duplicate seat, full reload reclaims the seat                                                               |
-| desktop | `desktop.spec.ts` | home and lobby fit a 1366×768 viewport with no horizontal overflow                                                                                                     |
-| mobile  | `mobile.spec.ts`  | offline reconnect keeps the seat and hand, then a called round to a match win and elimination on a Pixel 7 viewport, no horizontal overflow at any step                |
-| desktop | `round.spec.ts`   | a non-terminal round reveals all ten cards, shows the next-round countdown, and deals round two automatically                                                          |
+| Project | Spec              | Coverage                                                                                                                                                                                    |
+| ------- | ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| desktop | `desktop.spec.ts` | create/join, ready/start with target, hidden-hand leak check, 13-card hands, out-of-turn banner, draw/discard, a full match to the 100-point target, winner, elimination, seed, final hands |
+| desktop | `desktop.spec.ts` | network offline → automatic reconnect, same 13 cards, no duplicate seat, full reload reclaims the seat                                                                                      |
+| desktop | `desktop.spec.ts` | home, lobby and all three target buttons fit a desktop viewport with no horizontal overflow                                                                                                 |
+| mobile  | `mobile.spec.ts`  | offline reconnect keeps the seat and hand, then a full round to the turn limit and reveal on a Pixel 7 landscape viewport, no horizontal overflow at any step                               |
+| desktop | `round.spec.ts`   | a non-terminal round reveals all 26 cards, shows the next-round countdown, and deals round two automatically                                                                                |
 
-The desktop match suite runs with `ELIMINATION_THRESHOLD=1` so one called round ends the match
-deterministically; the separate round suite uses the normal 100-point limit to exercise the
-intermission and second deal. Both configurations are real server settings, not client mocks.
+The desktop/mobile suite runs with `TURN_LIMIT_PER_PLAYER=2` so each round closes after four turns
+and the match reaches 100 points in a few real rounds. The screenshots suite uses
+`TURN_LIMIT_PER_PLAYER=1`; the round suite uses 2. All are real server settings, not client mocks.
 
 ### Hidden-information check
 
 The desktop suite reads the `data-card-id` values of both players' rendered hands and asserts:
 
-- each player has five unique IDs,
+- each player has 13 unique IDs,
 - the two hands share no card,
 - the shared page DOM never contains the opponent's card IDs before the round result.
 
@@ -80,15 +83,16 @@ would fail this test.
 ## 4. Load test (`pnpm load`)
 
 `apps/server/scripts/load.ts` boots a throwaway server (or targets `LOAD_URL`) and drives real
-clients through legal turns. It reports connection failures, rule errors, actions/second and
-acknowledgement latency percentiles.
+clients through legal turns: draw from the closed deck, discard, and show when the server says the
+hand is low enough. It reports connection failures, rule errors, actions/second and acknowledgement
+latency percentiles.
 
-Recorded result (local, Apple Silicon):
+Recorded result (local, Apple Silicon, rules v2):
 
 ```
 20 rooms x 6 players (120 clients) for 20s
-actions: 7,102 (351.2/s)
-ack p50 2 ms · p95 4 ms · p99 4 ms
+actions: 7,680 (379.7/s)
+ack p50 2 ms · p95 4 ms · p99 5 ms
 connection failures: 0 · state errors: 0
 ```
 
@@ -101,21 +105,17 @@ concurrent rooms.
 web or game server. It defaults to <https://least-count-sooty.vercel.app>; override the web URL with
 `LIVE_WEB_URL` and the expected socket origin with `NEXT_PUBLIC_GAME_SERVER_URL`.
 
-Recorded result against the live deployment:
+It checks:
 
-```
-1 passed (11.1s)
-health: HTTP 200
-Table server online: visible
-two contexts created and joined one table
-five unique private cards each, no shared IDs, no opponent card IDs in the DOM
-draw + discard accepted by the Fly server
-websocket: wss://least-count.fly.dev
-console errors: 0
-```
+- the home page reports **Table server online**;
+- two browser contexts create and join one table;
+- each player has 13 unique private cards, no shared IDs, and no opponent card IDs in the DOM;
+- a draw and discard are accepted by the Fly server;
+- the browser socket targets the configured server;
+- there are zero console errors.
 
-CORS was checked separately with `OPTIONS /matchmake/joinOrCreate/least_count`: the configured
-origin is advertised, while a different `Origin` header is never echoed back.
+CORS is checked separately with `OPTIONS /matchmake/joinOrCreate/least_count`: the configured origin
+is advertised, while a different `Origin` header is never echoed back.
 
 ## Manual smoke test
 
@@ -123,17 +123,19 @@ origin is advertised, while a different `Origin` header is never echoed back.
 pnpm dev
 # browser 1: http://localhost:3000 → Create table
 # browser 2: open the invite link → Join
-# ready both, start, play a turn, call, watch the result
+# ready both, choose a target, start
+# draw/discard, drop a set, show when the hand allows it
 # reload browser 2 mid-round → seat and hand are reclaimed
+# add the site to the home screen → it opens standalone in landscape
 ```
 
 ## Screenshots
 
-`pnpm screenshots` starts the app on separate ports (3500/2867) and captures the real interface at
-desktop and phone viewports into `docs/screenshots/`. The spec asserts the expected UI state
-(home, two-player lobby, five-card hand, ten revealed cards on the result) before each capture, so a
-stale or blank screenshot fails the run. The images are committed so the README renders on a clean
-checkout.
+`pnpm screenshots` starts the app on separate ports (3500/2867) and captures the real interface at a
+desktop viewport and a phone landscape viewport into `docs/screenshots/`. The spec asserts the
+expected UI state (home, two-player lobby, 13-card hand, 26 revealed cards on the result) before each
+capture, so a stale or blank screenshot fails the run. The images are committed so the README renders
+on a clean checkout.
 
 ## Continuous integration
 
