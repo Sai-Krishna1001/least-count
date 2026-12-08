@@ -130,9 +130,9 @@ async function main(): Promise<void> {
     () => currentHand.current?.cards.length === 13 && currentHand.current.total >= 0,
     "thirteen-card hand after discarding",
   );
-  assert(
-    host.state.discardCount >= 2 || guest.state.discardCount >= 2,
-    "discarded card reached the public pile",
+  await waitUntil(
+    () => host.state.discardCount >= 2 || guest.state.discardCount >= 2,
+    "the discarded card to reach the public pile",
   );
 
   // The hand message enriches drop/show affordances for the v2 ruleset.
@@ -156,6 +156,7 @@ async function main(): Promise<void> {
 
   await host.leave();
   await guest.leave();
+  process.exit(0);
 }
 
 main().catch((error) => {
