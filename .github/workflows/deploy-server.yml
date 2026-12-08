@@ -1,7 +1,8 @@
 name: Deploy server
 
-# Manual deployment for the stateful Colyseus server. The web app deploys from
-# Vercel's Git integration; this workflow only ships the game server to Fly.io.
+# Manual deployment for the stateful Colyseus server. The web app is deployed
+# separately with the Vercel CLI; this workflow only ships the game server to
+# Fly.io.
 on:
   workflow_dispatch:
     inputs:
