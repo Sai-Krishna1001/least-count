@@ -38,7 +38,7 @@ export function RulesDialog({ open, onClose }: { open: boolean; onClose: () => v
       >
         <header className="modal-head">
           <div>
-            <p className="eyebrow">Rules version 1</p>
+            <p className="eyebrow">Rules version 2</p>
             <h2 id="rules-title">How Least Count works</h2>
           </div>
           <button ref={closeRef} type="button" className="icon-button" onClick={onClose}>
@@ -50,58 +50,63 @@ export function RulesDialog({ open, onClose }: { open: boolean; onClose: () => v
           <section>
             <h3>The goal</h3>
             <p>
-              Keep the point total of the five cards in your hand as low as everyone else&apos;s.
-              When you believe nobody at the table can beat your total, call{" "}
-              <strong>Least Count</strong>. Rounds add points to your running score; the first
-              player to reach 100 is out.
+              Each player holds thirteen cards drawn from two decks and two jokers. Shed high cards
+              and get your hand total to <strong>10 or fewer</strong>, then show. Rounds add points
+              to your score; the last player under the host&apos;s target wins the match.
             </p>
           </section>
 
           <section>
-            <h3>A turn, in order</h3>
+            <h3>One turn, one action</h3>
+            <p>On your turn you may do exactly one of the following:</p>
             <ol>
               <li>
-                <strong>Call or draw.</strong> At the very start of your turn, before touching the
-                piles, you may call Least Count.
+                <strong>Draw and discard.</strong> Take the closed top card or the open card, then
+                discard one card from your hand.
               </li>
               <li>
-                <strong>Draw one card</strong> from the hidden deck or take the visible top card of
-                the discard pile.
+                <strong>Drop the open rank.</strong> Without drawing, discard every card in your
+                hand that matches the rank of the open card.
               </li>
               <li>
-                <strong>Discard one card</strong>, returning your hand to five cards.
+                <strong>Drop a set.</strong> Without drawing, discard three or more cards of any one
+                rank from your hand.
+              </li>
+              <li>
+                <strong>Show.</strong> Only at the start of your turn and only when your hand total
+                is 10 or fewer.
               </li>
             </ol>
             <p className="rule-note">
-              A round also ends after 12 turns per player. At that point the lowest hand scores zero
+              A round also ends after 20 turns per player. At that point the lowest hand scores zero
               and every other active player adds their hand total.
             </p>
           </section>
 
           <section>
-            <h3>Calling and scoring</h3>
+            <h3>Showing and scoring</h3>
             <p>
-              A call only succeeds when your total is <em>strictly lower</em> than every other
-              active hand. A tie for lowest fails. A failed caller is penalised.
+              A show wins when no other active player holds a strictly lower total. Ties for the
+              lowest hand are allowed. If another player is strictly lower, the show is wrong.
             </p>
             <div className="table-wrap">
               <table className="rules-table">
                 <thead>
                   <tr>
                     <th scope="col">Outcome</th>
-                    <th scope="col">Caller</th>
+                    <th scope="col">Shower</th>
                     <th scope="col">Everyone else</th>
                   </tr>
                 </thead>
                 <tbody>
                   <tr>
-                    <td>Call succeeds</td>
+                    <td>Show succeeds</td>
                     <td>0 points</td>
-                    <td>Their hand total</td>
+                    <td>Lowest hand scores 0; the rest score their totals</td>
                   </tr>
                   <tr>
-                    <td>Call fails</td>
-                    <td>Hand total + 20</td>
+                    <td>Show is wrong</td>
+                    <td>Highest hand total</td>
                     <td>Lowest hand scores 0; the rest score their totals</td>
                   </tr>
                   <tr>
@@ -112,17 +117,18 @@ export function RulesDialog({ open, onClose }: { open: boolean; onClose: () => v
               </table>
             </div>
             <p className="rule-note">
-              Card values: ace = 1, number cards = face value, jack / queen / king = 10, joker = 20.
-              Suits do not matter and there are no wild cards.
+              Card values: ace = 1, number cards = face value, jack / queen / king = 10, joker = 0.
+              Suits do not matter and jokers are not wild.
             </p>
           </section>
 
           <section>
             <h3>Elimination and the match</h3>
             <p>
-              Scores carry across rounds. A player whose score reaches 100 is eliminated. The last
-              player standing wins. If the final round eliminates everyone, the lowest final score
-              wins the tiebreak.
+              Scores carry across rounds. A player whose score reaches the target is eliminated. The
+              last player under the target wins. If the final round eliminates everyone, the lowest
+              final score wins the tiebreak. The host picks a target of 100, 150 or 200 before the
+              deal.
             </p>
           </section>
 
@@ -142,8 +148,8 @@ export function RulesDialog({ open, onClose }: { open: boolean; onClose: () => v
                 counts, never card identities.
               </li>
               <li>
-                Every draw, discard and call is checked by the server. The browser cannot make an
-                out-of-turn or illegal move.
+                Every draw, discard, drop and show is checked by the server. The browser cannot make
+                an out-of-turn or illegal move.
               </li>
               <li>
                 Seeds and actions are deterministic, so a finished match can be replayed from its
@@ -154,7 +160,7 @@ export function RulesDialog({ open, onClose }: { open: boolean; onClose: () => v
         </div>
 
         <footer className="modal-foot">
-          <span>Two to six players · one shared deck · no accounts</span>
+          <span>Two to six players · two decks and two jokers · no accounts</span>
           <button type="button" className="button button-brass" onClick={onClose}>
             Back to the table
           </button>

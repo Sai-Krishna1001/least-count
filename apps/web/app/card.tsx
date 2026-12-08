@@ -62,7 +62,7 @@ export function PlayingCard({
         </span>
       )}
       <span className="card-points" aria-hidden="true">
-        {card.joker ? "20" : card.points}
+        {card.points}
       </span>
       <span className="sr-only">
         {cardAriaLabel(id)} · {cardLabel(id)}

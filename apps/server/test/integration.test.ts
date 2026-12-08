@@ -74,6 +74,7 @@ async function startMatch(
   host: ClientPair,
   others: ClientPair[],
   expectPlayers: number,
+  options: { targetScore?: 100 | 150 | 200 } = {},
 ): Promise<void> {
   await waitUntil(
     () =>
@@ -88,20 +89,33 @@ async function startMatch(
     () => [...host.room.state.players.values()].every((player) => player.ready),
     "every player to be ready",
   );
-  host.room.send("start", {});
+  host.room.send("start", options);
   await waitUntil(() => host.room.state.phase === "playing", "the match to start");
   for (const pair of [host, ...others]) {
-    await waitUntil(() => hand(pair)?.cards.length === 5, "a five-card private hand");
+    await waitUntil(() => hand(pair)?.cards.length === 13, "a thirteen-card private hand");
   }
 }
 
-async function drawAndDiscard(pair: ClientPair): Promise<void> {
+async function drawAndDiscard(
+  pair: ClientPair,
+  host: ClientPair,
+  roundAtStart: number,
+): Promise<void> {
   const before = hand(pair)?.cards.length ?? 0;
+  // A turn can end the round. When it does, the next round may be dealt (and
+  // eliminated seats emptied) before the private hand message for the discard
+  // is observed, so also accept a round/phase transition as turn completion.
+  const roundOver = () =>
+    host.room.state.round !== roundAtStart ||
+    host.room.state.phase === "round_end" ||
+    host.room.state.phase === "match_end";
+
   pair.room.send("action", { type: "draw", source: "deck" });
-  await waitUntil(() => hand(pair)?.cards.length === before + 1, "the drawn card");
+  await waitUntil(() => hand(pair)?.cards.length === before + 1 || roundOver(), "the drawn card");
+  if (roundOver()) return;
   const cardId = hand(pair)!.cards[0]!;
   pair.room.send("action", { type: "discard", cardId });
-  await waitUntil(() => hand(pair)?.cards.length === before, "the discarded card");
+  await waitUntil(() => hand(pair)?.cards.length === before || roundOver(), "the discarded card");
 }
 
 async function playOneRound(host: ClientPair, players: Map<string, ClientPair>): Promise<void> {
@@ -111,7 +125,7 @@ async function playOneRound(host: ClientPair, players: Map<string, ClientPair>):
     guard++;
     const current = playerAtTurn(host.room, players);
     const turns = host.room.state.turnsTaken;
-    await drawAndDiscard(current);
+    await drawAndDiscard(current, host, round);
     await waitUntil(
       () =>
         host.room.state.turnsTaken > turns ||
@@ -129,15 +143,14 @@ async function closeAll(pairs: ClientPair[]): Promise<void> {
 }
 
 describe("least count room", () => {
-  it("runs a lobby, validates turns, scores a call, advances rounds, reconnects and seats a bot", async () => {
+  it("runs a lobby, validates turns, ends a round, advances rounds, reconnects and seats a bot", async () => {
     const { sdk } = await launch({
       TURN_TIMEOUT_MS: "10000",
       BOT_TAKEOVER_MS: "10000",
       BOT_MOVE_DELAY_MS: "100",
       RECONNECT_SECONDS: "20",
       ROUND_INTERMISSION_MS: "150",
-      ELIMINATION_THRESHOLD: "999",
-      TURN_LIMIT_PER_PLAYER: "12",
+      TURN_LIMIT_PER_PLAYER: "1",
     });
 
     const host = watch(await sdk.create(ROOM_NAME, { name: "Ada" }, LeastCountState));
@@ -159,17 +172,19 @@ describe("least count room", () => {
     expect(startError.code).toBe("NOT_READY");
 
     // A room that has started cannot be joined by someone new.
-    await startMatch(host, [guest], 2);
+    await startMatch(host, [guest], 2, { targetScore: 150 });
+    expect(host.room.state.targetScore).toBe(150);
     await expect(
       sdk.joinById(host.room.roomId, { name: "Latecomer" }, LeastCountState),
     ).rejects.toThrow(/already started|locked/i);
 
     const hostHand = hand(host)!;
     const guestHand = hand(guest)!;
-    expect(hostHand.cards).toHaveLength(5);
-    expect(guestHand.cards).toHaveLength(5);
+    expect(hostHand.cards).toHaveLength(13);
+    expect(guestHand.cards).toHaveLength(13);
     expect(hostHand.total).toBeGreaterThan(0);
     expect(hostHand.cards).not.toEqual(guestHand.cards);
+    expect(host.room.state.jokerOnTop).toBe(true);
 
     const current = playerAtTurn(host.room, players);
     const other = current === host ? guest : host;
@@ -181,23 +196,27 @@ describe("least count room", () => {
       "an out-of-turn rejection",
     );
 
-    await drawAndDiscard(current);
+    // A fresh thirteen-card hand is always above the show limit.
+    current.room.send("action", { type: "show" });
+    await waitUntil(
+      () => current.errors.some((message) => /10 points or fewer/i.test(message)),
+      "the show to be rejected",
+    );
+
+    // Each player takes one turn; with a per-player limit of one the round ends.
+    await drawAndDiscard(current, host, host.room.state.round);
     await waitUntil(
       () => host.room.state.discardCount >= 2,
       "the discarded card to reach the public pile",
     );
-
-    // The next player calls; the round ends and both hands are revealed.
-    const caller = other;
-    caller.room.send("action", { type: "call" });
+    await drawAndDiscard(other, host, host.room.state.round);
     await waitUntil(() => host.room.state.phase === "round_end", "the round to end");
     const result = parseJson<PublicRoundResult | null>(host.room.state.lastRound, null);
     expect(result).not.toBeNull();
-    expect(result!.reason).toBe("call");
-    expect(result!.callerId).toBe(caller.room.sessionId);
+    expect(result!.reason).toBe("turn_limit");
+    expect(result!.showerId).toBeNull();
     expect(Object.keys(result!.hands)).toHaveLength(2);
     expect(Object.keys(result!.totals)).toHaveLength(2);
-    expect(result!.callSucceeded).toBeTypeOf("boolean");
 
     // The intermission automatically deals the next round.
     await waitUntil(
@@ -205,7 +224,7 @@ describe("least count room", () => {
       "round two to start automatically",
       10_000,
     );
-    await waitUntil(() => hand(host)?.cards.length === 5, "round two private hands");
+    await waitUntil(() => hand(host)?.cards.length === 13, "round two private hands");
 
     // Simulate a network drop. The SDK reconnects and the server keeps the seat.
     guest.room.reconnection.minUptime = 0;
@@ -235,14 +254,13 @@ describe("least count room", () => {
     await closeAll([host, guest]);
   }, 40_000);
 
-  it("ends a round at the turn limit, eliminates players and crowns a winner", async () => {
+  it("ends rounds at the turn limit, eliminates players and crowns a winner", async () => {
     const { sdk } = await launch({
       TURN_TIMEOUT_MS: "10000",
       BOT_TAKEOVER_MS: "10000",
       BOT_MOVE_DELAY_MS: "50",
       RECONNECT_SECONDS: "20",
-      ROUND_INTERMISSION_MS: "1500",
-      ELIMINATION_THRESHOLD: "1",
+      ROUND_INTERMISSION_MS: "50",
       TURN_LIMIT_PER_PLAYER: "1",
     });
 
@@ -252,22 +270,22 @@ describe("least count room", () => {
     const all = [host, guest, third];
     const players = new Map<string, ClientPair>(all.map((pair) => [pair.room.sessionId, pair]));
 
-    await startMatch(host, [guest, third], 3);
+    await startMatch(host, [guest, third], 3, { targetScore: 100 });
     expect(new Set(all.map((pair) => seatOf(host.room, pair.room.sessionId))).size).toBe(3);
 
     let guard = 0;
-    while (host.room.state.phase !== "match_end" && guard < 8) {
+    while (host.room.state.phase !== "match_end" && guard < 20) {
       guard++;
       if (host.room.state.phase === "playing") {
         await playOneRound(host, players);
         continue;
       }
       if (host.room.state.phase === "round_end") {
-        const result = parseJson<PublicRoundResult | null>(host.room.state.lastRound, null);
-        expect(result?.reason).toBe("turn_limit");
+        const round = parseJson<PublicRoundResult | null>(host.room.state.lastRound, null);
+        expect(round?.reason).toBe("turn_limit");
         await waitUntil(
-          () => host.room.state.phase === "playing",
-          "the next round to start",
+          () => host.room.state.phase === "playing" || host.room.state.phase === "match_end",
+          "the next round or the match end",
           5_000,
         );
       }
@@ -286,7 +304,12 @@ describe("least count room", () => {
       .filter((player) => player.eliminated)
       .map((player) => player.id)
       .sort();
-    expect(publicEliminated).toEqual([...result!.eliminated].sort());
+    const overTarget = [...host.room.state.players.values()]
+      .filter((player) => player.score >= host.room.state.targetScore)
+      .map((player) => player.id)
+      .sort();
+    expect(publicEliminated).toEqual(overTarget);
+    expect(result!.eliminated.every((id) => publicEliminated.includes(id))).toBe(true);
 
     await closeAll(all);
   }, 40_000);
@@ -298,7 +321,6 @@ describe("least count room", () => {
       BOT_MOVE_DELAY_MS: "50",
       RECONNECT_SECONDS: "1",
       ROUND_INTERMISSION_MS: "100",
-      ELIMINATION_THRESHOLD: "999",
       TURN_LIMIT_PER_PLAYER: "20",
     });
 

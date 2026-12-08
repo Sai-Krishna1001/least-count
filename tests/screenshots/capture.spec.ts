@@ -2,9 +2,10 @@ import { mkdirSync } from "node:fs";
 import path from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import {
+  HAND_SIZE,
   createTable,
-  findCaller,
   joinTable,
+  playUntilRoundResult,
   readyUp,
   startMatch,
   waitForHand,
@@ -42,24 +43,23 @@ test("captures home, lobby, table and round result", async ({ browser, page }) =
 
     await readyUp(page);
     await readyUp(guest);
-    await startMatch(page);
+    await startMatch(page, 150);
     await waitForHand(page);
     await waitForHand(guest);
     await capture(page, "table-desktop.png");
 
-    const caller = await findCaller([page, guest]);
-    await caller.getByTestId("call-least-count").click();
+    await playUntilRoundResult([page, guest]);
     await expect(page.getByTestId("round-result")).toBeVisible();
-    await expect(page.locator(".result-hand .playing-card")).toHaveCount(10);
+    await expect(page.locator(".result-hand .playing-card")).toHaveCount(HAND_SIZE * 2);
     await capture(page, "result-desktop.png");
   } finally {
     await guestContext.close();
   }
 });
 
-test("captures the mobile table", async ({ browser }) => {
+test("captures the mobile landscape table", async ({ browser }) => {
   const phoneContext = await browser.newContext({
-    viewport: { width: 412, height: 915 },
+    viewport: { width: 915, height: 412 },
     deviceScaleFactor: 2,
     isMobile: true,
     hasTouch: true,
@@ -77,7 +77,7 @@ test("captures the mobile table", async ({ browser }) => {
     await joinTable(desktop, roomId, "Blaise");
     await readyUp(phone);
     await readyUp(desktop);
-    await startMatch(phone);
+    await startMatch(phone, 100);
     await waitForHand(phone);
     await waitForHand(desktop);
     await capture(phone, "table-mobile.png");

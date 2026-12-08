@@ -1,4 +1,17 @@
-import { buildDeck, cardPoints, handTotal, isCardId } from "./cards.js";
+import {
+  CARDS,
+  HAND_SIZE,
+  SHOW_MAX_TOTAL,
+  cardPoints,
+  cardRank,
+  cardsOfRank,
+  droppableRanks,
+  getCard,
+  handTotal,
+  isCardId,
+  rankGroups,
+  type Rank,
+} from "./cards.js";
 import { seedToState, shuffle } from "./rng.js";
 import {
   RuleError,
@@ -18,11 +31,9 @@ import {
 
 const MIN_PLAYERS = 2;
 const MAX_PLAYERS = 6;
-const DEFAULT_HAND_SIZE = 5;
-const DEFAULT_ELIMINATION_THRESHOLD = 100;
-const DEFAULT_TURN_LIMIT_PER_PLAYER = 12;
-const DEFAULT_CALLER_PENALTY = 20;
-const AUTO_CALL_TOTAL = 8;
+const DEFAULT_HAND_SIZE = HAND_SIZE;
+const DEFAULT_TARGET_SCORE = 100;
+const DEFAULT_TURN_LIMIT_PER_PLAYER = 20;
 
 function cloneRoundResult(result: RoundResult): RoundResult {
   return {
@@ -75,31 +86,36 @@ export function nextActiveSeat(state: GameState, fromSeat: number): number {
   return seats[0]!;
 }
 
+/** The face-up card at the top of the discard pile, or null when it is empty. */
+export function openCard(state: GameState): string | null {
+  return state.discardPile[state.discardPile.length - 1] ?? null;
+}
+
+export function openRank(state: GameState): Rank | null {
+  const card = openCard(state);
+  return card ? cardRank(card) : null;
+}
+
 function normaliseConfig(options: GameOptions): GameConfig {
   const handSize = options.handSize ?? DEFAULT_HAND_SIZE;
-  const eliminationThreshold = options.eliminationThreshold ?? DEFAULT_ELIMINATION_THRESHOLD;
+  const targetScore = options.targetScore ?? DEFAULT_TARGET_SCORE;
   const turnLimitPerPlayer = options.turnLimitPerPlayer ?? DEFAULT_TURN_LIMIT_PER_PLAYER;
-  const callerPenalty = options.callerPenalty ?? DEFAULT_CALLER_PENALTY;
 
   if (!Number.isInteger(handSize) || handSize < 1 || handSize > 20) {
     throw new RuleError("INVALID_CONFIG", "handSize must be an integer between 1 and 20");
   }
-  if (!Number.isInteger(eliminationThreshold) || eliminationThreshold < 1) {
-    throw new RuleError("INVALID_CONFIG", "eliminationThreshold must be a positive integer");
+  if (!Number.isInteger(targetScore) || targetScore < 1) {
+    throw new RuleError("INVALID_CONFIG", "targetScore must be a positive integer");
   }
   if (!Number.isInteger(turnLimitPerPlayer) || turnLimitPerPlayer < 1) {
     throw new RuleError("INVALID_CONFIG", "turnLimitPerPlayer must be a positive integer");
   }
-  if (!Number.isInteger(callerPenalty) || callerPenalty < 0) {
-    throw new RuleError("INVALID_CONFIG", "callerPenalty must be a non-negative integer");
-  }
 
   return {
-    rulesVersion: 1,
+    rulesVersion: 2,
     handSize,
-    eliminationThreshold,
+    targetScore,
     turnLimitPerPlayer,
-    callerPenalty,
   };
 }
 
@@ -127,14 +143,25 @@ function dealRound(state: GameState, round: number, dealerSeat: number): GameEve
   if (active.length < MIN_PLAYERS) {
     throw new RuleError("NO_ACTIVE_PLAYERS", "At least two active players are required");
   }
-  const needed = active.length * state.config.handSize + 1;
-  if (needed > 108) {
+  // One open card plus one joker reserved for the top of the closed deck.
+  const needed = active.length * state.config.handSize + 2;
+  if (needed > CARDS.length) {
     throw new RuleError("INVALID_CONFIG", "Not enough cards to deal this configuration");
   }
 
-  const shuffled = shuffle(buildDeck(), state.rngState);
+  const shuffled = shuffle(
+    CARDS.map((card) => card.id),
+    state.rngState,
+  );
   state.rngState = shuffled.state;
   const deck = shuffled.items;
+
+  const jokerIndex = deck.findIndex((id) => getCard(id).joker);
+  if (jokerIndex < 0) {
+    throw new RuleError("INVALID_CONFIG", "The deck must contain a joker to place on top");
+  }
+  const [topJoker] = deck.splice(jokerIndex, 1);
+  if (!topJoker) throw new RuleError("INVALID_CONFIG", "Could not reserve the top joker");
 
   const hands: Record<string, string[]> = {};
   for (const player of state.players) hands[player.id] = [];
@@ -149,21 +176,23 @@ function dealRound(state: GameState, round: number, dealerSeat: number): GameEve
     hands[player.id] = hand;
   }
 
-  const topDiscard = deck.pop();
-  if (!topDiscard) throw new RuleError("INVALID_CONFIG", "Deck exhausted before discard");
+  const open = deck.pop();
+  if (!open) throw new RuleError("INVALID_CONFIG", "Deck exhausted before the open card");
 
   state.round = round;
   state.phase = "playing";
   state.dealerSeat = dealerSeat;
   state.turnSeat = nextActiveSeat(state, dealerSeat);
-  state.turnStage = "draw";
+  state.turnStage = "act";
   state.turnsTaken = 0;
   state.turnLimit = active.length * state.config.turnLimitPerPlayer;
   state.hands = hands;
   state.drawPile = deck;
-  state.discardPile = [topDiscard];
+  state.drawPile.push(topJoker);
+  state.discardPile = [open];
+  state.jokerOnTop = true;
   state.drewFrom = null;
-  state.calledBy = null;
+  state.showerId = null;
   state.roundResult = null;
   state.winnerId = null;
   state.actionCount = 0;
@@ -178,6 +207,7 @@ function dealRound(state: GameState, round: number, dealerSeat: number): GameEve
       dealerId: dealer.id,
       turnPlayerId: first.id,
       activePlayerIds: active.map((player) => player.id),
+      jokerOnTop: true,
     });
     events.push({ type: "turn_started", playerId: first.id });
   }
@@ -200,14 +230,15 @@ export function createMatch(
     phase: "playing",
     dealerSeat: 0,
     turnSeat: 0,
-    turnStage: "draw",
+    turnStage: "act",
     turnsTaken: 0,
     turnLimit: 0,
     drawPile: [],
     discardPile: [],
+    jokerOnTop: false,
     hands: {},
     drewFrom: null,
-    calledBy: null,
+    showerId: null,
     roundResult: null,
     winnerId: null,
     players: players.map((player, seat) => ({
@@ -235,6 +266,12 @@ function requireTurn(state: GameState, playerId: string): PlayerState {
   return player;
 }
 
+function requireStartOfTurn(state: GameState): void {
+  if (state.turnStage !== "act") {
+    throw new RuleError("WRONG_STAGE", "That action is only available before you draw");
+  }
+}
+
 function ensureDrawPile(state: GameState): void {
   if (state.drawPile.length > 0) return;
   if (state.discardPile.length <= 1) {
@@ -246,6 +283,7 @@ function ensureDrawPile(state: GameState): void {
   state.rngState = shuffled.state;
   state.drawPile = shuffled.items;
   state.discardPile = [top];
+  state.jokerOnTop = false;
 }
 
 function chooseWinnerAmongEliminated(
@@ -267,7 +305,7 @@ function chooseWinnerAmongEliminated(
 function endRound(
   state: GameState,
   reason: RoundEndReason,
-  callerId: string | null,
+  showerId: string | null,
   events: GameEvent[],
 ): void {
   const active = activePlayers(state);
@@ -280,34 +318,31 @@ function endRound(
   }
 
   const roundPoints: Record<string, number> = {};
-  let callSucceeded: boolean | null = null;
+  let showValid: boolean | null = null;
+  const lowest = Math.min(...active.map((player) => totals[player.id]!));
 
-  if (reason === "call" && callerId) {
-    const callerTotal = totals[callerId];
-    if (callerTotal === undefined) {
-      throw new RuleError("INVALID_PLAYER", "Caller is not an active player");
+  if (reason === "show" && showerId) {
+    const showerTotal = totals[showerId];
+    if (showerTotal === undefined) {
+      throw new RuleError("INVALID_PLAYER", "The shower is not an active player");
     }
-    const otherTotals = active
-      .filter((player) => player.id !== callerId)
-      .map((player) => totals[player.id]!);
-    callSucceeded = otherTotals.every((other) => callerTotal < other);
+    showValid = active.every(
+      (player) => player.id === showerId || showerTotal <= totals[player.id]!,
+    );
 
-    if (callSucceeded) {
+    if (showValid) {
       for (const player of active) {
-        roundPoints[player.id] = player.id === callerId ? 0 : totals[player.id]!;
+        roundPoints[player.id] = totals[player.id] === lowest ? 0 : totals[player.id]!;
       }
     } else {
-      const lowestOther = Math.min(...otherTotals);
+      const highest = Math.max(...active.map((player) => totals[player.id]!));
       for (const player of active) {
-        if (player.id === callerId) {
-          roundPoints[player.id] = callerTotal + state.config.callerPenalty;
-        } else {
-          roundPoints[player.id] = totals[player.id] === lowestOther ? 0 : totals[player.id]!;
-        }
+        roundPoints[player.id] =
+          player.id === showerId ? highest : totals[player.id] === lowest ? 0 : totals[player.id]!;
       }
     }
+    events.push({ type: "shown", playerId: showerId, total: showerTotal, valid: showValid });
   } else {
-    const lowest = Math.min(...active.map((player) => totals[player.id]!));
     for (const player of active) {
       roundPoints[player.id] = totals[player.id] === lowest ? 0 : totals[player.id]!;
     }
@@ -322,7 +357,7 @@ function endRound(
 
   const eliminated: string[] = [];
   for (const player of active) {
-    if (player.score >= state.config.eliminationThreshold) {
+    if (player.score >= state.config.targetScore) {
       player.eliminated = true;
       eliminated.push(player.id);
     }
@@ -336,12 +371,12 @@ function endRound(
     winnerId = chooseWinnerAmongEliminated(active, totals, roundPoints);
   }
 
-  state.calledBy = callerId;
+  state.showerId = showerId;
   state.roundResult = {
     round: state.round,
     reason,
-    callerId,
-    callSucceeded,
+    showerId,
+    showValid,
     hands,
     totals,
     roundPoints,
@@ -351,15 +386,15 @@ function endRound(
   };
   state.winnerId = winnerId;
   state.phase = winnerId ? "match_end" : "round_end";
-  state.turnStage = "draw";
+  state.turnStage = "act";
   state.drewFrom = null;
 
   events.push({
     type: "round_ended",
     round: state.round,
     reason,
-    callerId,
-    callSucceeded,
+    showerId,
+    showValid,
     winnerId,
   });
   for (const playerId of eliminated) {
@@ -367,6 +402,25 @@ function endRound(
   }
   if (winnerId) {
     events.push({ type: "match_ended", winnerId });
+  }
+}
+
+/** Complete the current turn and pass play on, or end the round at the limit. */
+function finishTurn(state: GameState, events: GameEvent[]): void {
+  state.turnsTaken++;
+  if (state.turnsTaken >= state.turnLimit) {
+    endRound(state, "turn_limit", null, events);
+    return;
+  }
+  state.turnSeat = nextActiveSeat(state, state.turnSeat);
+  const next = turnPlayer(state);
+  if (next) events.push({ type: "turn_started", playerId: next.id });
+}
+
+function removeCards(hand: string[], cardIds: readonly string[]): void {
+  const removed = new Set(cardIds);
+  for (let i = hand.length - 1; i >= 0; i--) {
+    if (removed.has(hand[i]!)) hand.splice(i, 1);
   }
 }
 
@@ -379,23 +433,22 @@ function applyActionMutable(state: GameState, action: GameAction): GameEvent[] {
   switch (action.type) {
     case "draw": {
       const player = requireTurn(state, action.playerId);
-      if (state.turnStage !== "draw") {
-        throw new RuleError("WRONG_STAGE", "You have already drawn this turn");
-      }
-      if (action.source !== "deck" && action.source !== "discard") {
+      requireStartOfTurn(state);
+      if (action.source !== "deck" && action.source !== "open") {
         throw new RuleError("INVALID_ACTION", "Unknown draw source");
       }
 
       let cardId: string;
-      if (action.source === "discard") {
-        if (state.discardPile.length === 0) {
-          throw new RuleError("DRAW_PILE_EMPTY", "The discard pile is empty");
-        }
-        cardId = state.discardPile.pop()!;
+      if (action.source === "open") {
+        const card = openCard(state);
+        if (!card) throw new RuleError("OPEN_CARD_EMPTY", "There is no open card to take");
+        state.discardPile.pop();
+        cardId = card;
       } else {
         ensureDrawPile(state);
         const card = state.drawPile.pop();
         if (!card) throw new RuleError("DRAW_PILE_EMPTY", "The draw pile is empty");
+        if (state.jokerOnTop) state.jokerOnTop = false;
         cardId = card;
       }
 
@@ -416,7 +469,7 @@ function applyActionMutable(state: GameState, action: GameAction): GameEvent[] {
     case "discard": {
       const player = requireTurn(state, action.playerId);
       if (state.turnStage !== "discard") {
-        throw new RuleError("WRONG_STAGE", "You must draw before discarding");
+        throw new RuleError("WRONG_STAGE", "You must draw or take the open card before discarding");
       }
       if (!isCardId(action.cardId)) {
         throw new RuleError("INVALID_ACTION", "Unknown card id");
@@ -430,29 +483,69 @@ function applyActionMutable(state: GameState, action: GameAction): GameEvent[] {
       hand.splice(index, 1);
       state.discardPile.push(action.cardId);
       state.drewFrom = null;
-      state.turnStage = "draw";
-      state.turnsTaken++;
+      state.turnStage = "act";
       state.actionCount++;
       events.push({ type: "discarded", playerId: player.id, cardId: action.cardId });
-
-      if (state.turnsTaken >= state.turnLimit) {
-        endRound(state, "turn_limit", null, events);
-      } else {
-        state.turnSeat = nextActiveSeat(state, state.turnSeat);
-        const next = turnPlayer(state);
-        if (next) events.push({ type: "turn_started", playerId: next.id });
-      }
+      finishTurn(state, events);
       return events;
     }
 
-    case "call": {
+    case "drop_open": {
       const player = requireTurn(state, action.playerId);
-      if (state.turnStage !== "draw") {
-        throw new RuleError("WRONG_STAGE", "You must call before drawing");
+      requireStartOfTurn(state);
+      const rank = openRank(state);
+      if (!rank) {
+        throw new RuleError("NO_MATCHING_CARDS", "The open card has no rank to match");
+      }
+      const hand = state.hands[player.id] ?? [];
+      const matches = [...cardsOfRank(hand, rank)].sort();
+      if (matches.length === 0) {
+        throw new RuleError("NO_MATCHING_CARDS", `You hold no ${rank}s to drop`);
+      }
+      removeCards(hand, matches);
+      state.discardPile.push(...matches);
+      state.actionCount++;
+      events.push({ type: "dropped_open", playerId: player.id, rank, cardIds: matches });
+      finishTurn(state, events);
+      return events;
+    }
+
+    case "drop_set": {
+      const player = requireTurn(state, action.playerId);
+      requireStartOfTurn(state);
+      const hand = state.hands[player.id] ?? [];
+      if (!droppableRanks(hand, 3).includes(action.rank)) {
+        throw new RuleError(
+          "SET_TOO_SMALL",
+          `You need at least three ${action.rank}s to drop that set`,
+        );
+      }
+      const matches = [...cardsOfRank(hand, action.rank)].sort();
+      removeCards(hand, matches);
+      state.discardPile.push(...matches);
+      state.actionCount++;
+      events.push({
+        type: "dropped_set",
+        playerId: player.id,
+        rank: action.rank,
+        cardIds: matches,
+      });
+      finishTurn(state, events);
+      return events;
+    }
+
+    case "show": {
+      const player = requireTurn(state, action.playerId);
+      requireStartOfTurn(state);
+      const total = handTotal(state.hands[player.id] ?? []);
+      if (total > SHOW_MAX_TOTAL) {
+        throw new RuleError(
+          "SHOW_TOO_HIGH",
+          `You can only show with ${SHOW_MAX_TOTAL} points or fewer`,
+        );
       }
       state.actionCount++;
-      events.push({ type: "called", playerId: player.id });
-      endRound(state, "call", player.id, events);
+      endRound(state, "show", player.id, events);
       return events;
     }
 
@@ -482,9 +575,46 @@ export function chooseDiscard(cards: readonly string[]): string {
   return best;
 }
 
+interface DropCandidate {
+  action: GameAction;
+  points: number;
+  count: number;
+}
+
+/** Pick the drop that removes the most points; ties remove more cards, then set order. */
+function chooseDrop(
+  state: GameState,
+  playerId: string,
+  hand: readonly string[],
+): GameAction | null {
+  const candidates: DropCandidate[] = [];
+  const open = openRank(state);
+  if (open) {
+    const matching = cardsOfRank(hand, open);
+    if (matching.length > 0) {
+      candidates.push({
+        action: { type: "drop_open", playerId },
+        points: handTotal(matching),
+        count: matching.length,
+      });
+    }
+  }
+  for (const [rank, group] of rankGroups(hand)) {
+    if (group.length < 3) continue;
+    candidates.push({
+      action: { type: "drop_set", playerId, rank },
+      points: handTotal(group),
+      count: group.length,
+    });
+  }
+  if (candidates.length === 0) return null;
+  candidates.sort((a, b) => b.points - a.points || b.count - a.count);
+  return candidates[0]!.action;
+}
+
 /**
  * Deterministic automatic turn used by the 45s timeout and bot takeover.
- * Performs a complete turn atomically (call, or draw + discard).
+ * Performs a complete turn atomically: show, drop, or draw/take and discard.
  */
 export function autoTurn(state: GameState, playerId: string): EngineResult {
   const next = cloneState(state);
@@ -498,15 +628,23 @@ export function autoTurn(state: GameState, playerId: string): EngineResult {
   }
 
   const hand = next.hands[player.id] ?? [];
-  if (handTotal(hand) <= AUTO_CALL_TOTAL) {
-    events.push(...applyActionMutable(next, { type: "call", playerId }));
+  if (handTotal(hand) <= SHOW_MAX_TOTAL) {
+    events.push(...applyActionMutable(next, { type: "show", playerId }));
     return { state: next, events };
   }
 
-  const highestId = chooseDiscard(hand);
-  const topDiscard = next.discardPile[next.discardPile.length - 1];
-  const source: DrawSource =
-    topDiscard !== undefined && cardPoints(topDiscard) < cardPoints(highestId) ? "discard" : "deck";
+  const drop = chooseDrop(next, playerId, hand);
+  if (drop) {
+    events.push(...applyActionMutable(next, drop));
+    return { state: next, events };
+  }
+
+  const worst = chooseDiscard(hand);
+  const open = openCard(next);
+  let source: DrawSource = open !== null && cardPoints(open) < cardPoints(worst) ? "open" : "deck";
+  if (source === "deck" && next.drawPile.length === 0 && next.discardPile.length <= 1) {
+    source = "open";
+  }
 
   events.push(...applyActionMutable(next, { type: "draw", playerId, source }));
   const discardId = chooseDiscard(next.hands[player.id] ?? []);

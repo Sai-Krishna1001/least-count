@@ -50,7 +50,9 @@ export interface GameSnapshot {
   drawCount: number;
   discardCount: number;
   topDiscard: string;
-  calledBy: string;
+  targetScore: number;
+  jokerOnTop: boolean;
+  shownBy: string;
   winnerId: string;
   hostId: string;
   seed: string;
@@ -83,7 +85,9 @@ function readSnapshot(state: LeastCountStateType): GameSnapshot {
     drawCount: state.drawCount,
     discardCount: state.discardCount,
     topDiscard: state.topDiscard,
-    calledBy: state.calledBy,
+    targetScore: state.targetScore,
+    jokerOnTop: state.jokerOnTop,
+    shownBy: state.shownBy,
     winnerId: state.winnerId,
     hostId: state.hostId,
     seed: state.seed,
@@ -416,26 +420,32 @@ export function useGame() {
     roomRef.current?.send("ready", { ready });
   }, []);
 
-  const startMatch = useCallback(() => {
-    roomRef.current?.send("start", {});
+  const startMatch = useCallback((targetScore: number) => {
+    roomRef.current?.send("start", { targetScore });
   }, []);
 
-  const sendAction = useCallback((message: { type: string; source?: string; cardId?: string }) => {
-    const room = roomRef.current;
-    if (!room) return;
+  const sendAction = useCallback(
+    (message: { type: string; source?: string; cardId?: string; rank?: string }) => {
+      const room = roomRef.current;
+      if (!room) return;
 
-    // Suppress double-clicks of the same action without dropping a legitimate
-    // draw followed immediately by a discard (different action keys).
-    const key = message.type === "discard" ? "discard" : `${message.type}:${message.source ?? ""}`;
-    const now = Date.now();
-    const last = lastActionRef.current;
-    if (last && last.key === key && now - last.at < 300) return;
-    lastActionRef.current = { key, at: now };
-    room.send("action", message);
-  }, []);
+      // Suppress double-clicks of the same action without dropping a legitimate
+      // draw followed immediately by a discard (different action keys).
+      const key =
+        message.type === "discard"
+          ? `discard:${message.cardId ?? ""}`
+          : `${message.type}:${message.source ?? ""}:${message.rank ?? ""}`;
+      const now = Date.now();
+      const last = lastActionRef.current;
+      if (last && last.key === key && now - last.at < 300) return;
+      lastActionRef.current = { key, at: now };
+      room.send("action", message);
+    },
+    [],
+  );
 
   const draw = useCallback(
-    (source: "deck" | "discard") => {
+    (source: "deck" | "open") => {
       sendAction({ type: "draw", source });
     },
     [sendAction],
@@ -448,8 +458,19 @@ export function useGame() {
     [sendAction],
   );
 
-  const callLeastCount = useCallback(() => {
-    sendAction({ type: "call" });
+  const dropOpen = useCallback(() => {
+    sendAction({ type: "drop_open" });
+  }, [sendAction]);
+
+  const dropSet = useCallback(
+    (rank: string) => {
+      sendAction({ type: "drop_set", rank });
+    },
+    [sendAction],
+  );
+
+  const show = useCallback(() => {
+    sendAction({ type: "show" });
   }, [sendAction]);
 
   const copyText = useCallback(async (text: string) => {
@@ -488,7 +509,9 @@ export function useGame() {
     startMatch,
     draw,
     discard,
-    callLeastCount,
+    dropOpen,
+    dropSet,
+    show,
     copyText,
     clearError: () => setError(null),
     dismissNotice: (id: number) => {

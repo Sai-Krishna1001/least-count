@@ -3,13 +3,7 @@
  * Usage: pnpm --filter @least-count/server smoke
  */
 import { ColyseusSDK, type Room } from "@colyseus/sdk";
-import {
-  LeastCountState,
-  ROOM_NAME,
-  parseJson,
-  type HandMessage,
-  type PublicRoundResult,
-} from "@least-count/protocol";
+import { LeastCountState, ROOM_NAME, type HandMessage } from "@least-count/protocol";
 
 const SERVER_URL = process.env.SERVER_URL ?? "http://localhost:2567";
 
@@ -85,16 +79,18 @@ async function main(): Promise<void> {
     "both players ready",
   );
 
-  host.send("start", {});
+  host.send("start", { targetScore: 150 });
   await waitUntil(() => host.state.phase === "playing", "match to start");
   await waitUntil(
-    () => hostHand.current?.cards.length === 5 && guestHand.current?.cards.length === 5,
+    () => hostHand.current?.cards.length === 13 && guestHand.current?.cards.length === 13,
     "private hands",
   );
 
   const handCardIds = [...hostHand.current!.cards, ...guestHand.current!.cards];
-  assert(new Set(handCardIds).size === 10, "both hands contain distinct cards");
+  assert(new Set(handCardIds).size === 26, "both hands contain distinct cards");
+  assert(host.state.targetScore === 150, "the host-selected target is applied");
   assert(host.state.drawCount > 0, "draw pile has cards");
+  assert(host.state.jokerOnTop, "the deal places a joker on top of the draw pile");
   assert(host.state.topDiscard.length > 0, "discard pile has a visible top card");
 
   const hostId = host.sessionId;
@@ -111,42 +107,51 @@ async function main(): Promise<void> {
     "out-of-turn action is rejected by the server",
   );
 
+  // A fresh 13-card hand can never total 10 or less (two jokers and eight aces
+  // already make 8, plus three twos make 14), so an opening show is illegal.
+  const currentErrors = isHostTurn ? watchErrors(host) : guestErrors;
+  const currentHand = isHostTurn ? hostHand : guestHand;
+  current.send("action", { type: "show" });
+  await waitUntil(() => currentErrors.messages.length > 0, "opening show rejection");
+  assert(
+    currentErrors.messages.some((message) => /10 points or fewer/i.test(message)),
+    "the server rejects a show above the limit",
+  );
+
   // The player on turn draws from the hidden deck, then discards.
   current.send("action", { type: "draw", source: "deck" });
-  const currentHand = isHostTurn ? hostHand : guestHand;
-  await waitUntil(() => currentHand.current?.cards.length === 6, "six-card hand after drawing");
+  await waitUntil(
+    () => currentHand.current?.cards.length === 14,
+    "fourteen-card hand after drawing",
+  );
   const discard = currentHand.current!.cards[0]!;
   current.send("action", { type: "discard", cardId: discard });
   await waitUntil(
-    () => currentHand.current?.cards.length === 5 && currentHand.current.total >= 0,
-    "five-card hand after discarding",
+    () => currentHand.current?.cards.length === 13 && currentHand.current.total >= 0,
+    "thirteen-card hand after discarding",
   );
   assert(
     host.state.discardCount >= 2 || guest.state.discardCount >= 2,
     "discarded card reached the public pile",
   );
 
-  // The next player calls Least Count; the round must end and reveal every hand.
-  const nextIsHost = host.state.turnSeat === host.state.players.get(hostId)!.seat;
-  const caller = nextIsHost ? host : guest;
-  caller.send("action", { type: "call" });
-  await waitUntil(
-    () => host.state.phase === "round_end" || host.state.phase === "match_end",
-    "round to end after the call",
+  // The hand message enriches drop/show affordances for the v2 ruleset.
+  assert(Array.isArray(currentHand.current!.droppableRanks), "droppable ranks are published");
+  assert(
+    typeof currentHand.current!.canDropOpen === "boolean",
+    "open-drop affordance is published",
   );
-
-  const result = parseJson<PublicRoundResult | null>(host.state.lastRound, null);
-  assert(result !== null, "round result is published");
-  assert(Object.keys(result.hands).length === 2, "both hands are revealed in the result");
-  assert(Object.keys(result.totals).length === 2, "both hand totals are revealed in the result");
+  assert(typeof currentHand.current!.canShow === "boolean", "show affordance is published");
 
   console.log("smoke OK:", {
     roomId: host.roomId,
     phase: host.state.phase,
     round: host.state.round,
-    caller: result.callerId === hostId ? "Ada" : "Blaise",
-    callSucceeded: result.callSucceeded,
-    totals: result.totals,
+    targetScore: host.state.targetScore,
+    handSize: currentHand.current!.cards.length,
+    handTotal: currentHand.current!.total,
+    drawCount: host.state.drawCount,
+    discardCount: host.state.discardCount,
   });
 
   await host.leave();

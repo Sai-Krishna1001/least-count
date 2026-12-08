@@ -18,7 +18,7 @@ interface GameStats {
 }
 
 const GAMES = 10_000;
-const MAX_TURNS = 20_000;
+const MAX_TURNS = 30_000;
 
 function playerList(count: number, game: number): PlayerInit[] {
   return Array.from({ length: count }, (_, i) => ({
@@ -29,10 +29,10 @@ function playerList(count: number, game: number): PlayerInit[] {
 
 function assertCardConservation(state: GameState): void {
   const all = [...Object.values(state.hands).flat(), ...state.drawPile, ...state.discardPile];
-  if (all.length !== 108) {
+  if (all.length !== 106) {
     throw new Error(`card count ${all.length} in round ${state.round}`);
   }
-  if (new Set(all).size !== 108) {
+  if (new Set(all).size !== 106) {
     throw new Error(`duplicate cards in round ${state.round}`);
   }
 }
@@ -49,30 +49,29 @@ function assertScoring(state: GameState): void {
   }
 
   const ids = Object.keys(result.hands);
+  const lowest = Math.min(...ids.map((id) => totals[id]!));
+  const highest = Math.max(...ids.map((id) => totals[id]!));
   const points: Record<string, number> = {};
-  if (result.reason === "call" && result.callerId) {
-    const caller = result.callerId;
-    const callerTotal = totals[caller]!;
-    const others = ids.filter((id) => id !== caller);
-    const succeeded = others.every((id) => callerTotal < totals[id]!);
-    if (succeeded !== result.callSucceeded) {
-      throw new Error(`call outcome mismatch in round ${state.round}`);
+
+  if (result.reason === "show") {
+    if (!result.showerId) throw new Error(`show without a shower in round ${state.round}`);
+    const showerTotal = totals[result.showerId]!;
+    if (showerTotal > 10) throw new Error(`illegal show total ${showerTotal}`);
+    const valid = ids.every((id) => id === result.showerId || showerTotal <= totals[id]!);
+    if (valid !== result.showValid) {
+      throw new Error(`show outcome mismatch in round ${state.round}`);
     }
-    if (succeeded) {
-      for (const id of ids) points[id] = id === caller ? 0 : totals[id]!;
-    } else {
-      const lowest = Math.min(...others.map((id) => totals[id]!));
-      for (const id of ids) {
-        points[id] =
-          id === caller
-            ? callerTotal + state.config.callerPenalty
-            : totals[id] === lowest
-              ? 0
-              : totals[id]!;
+    for (const id of ids) {
+      if (id === result.showerId) {
+        points[id] = valid ? (showerTotal === lowest ? 0 : showerTotal) : highest;
+      } else {
+        points[id] = totals[id] === lowest ? 0 : totals[id]!;
       }
     }
   } else {
-    const lowest = Math.min(...ids.map((id) => totals[id]!));
+    if (result.showValid !== null || result.showerId !== null) {
+      throw new Error(`turn-limit round reported a show in round ${state.round}`);
+    }
     for (const id of ids) points[id] = totals[id] === lowest ? 0 : totals[id]!;
   }
 
@@ -88,25 +87,21 @@ function assertState(state: GameState): void {
 
   if (state.phase === "playing") {
     const active = activePlayers(state);
-    if (active.length < 1) throw new Error("playing with no active players");
+    if (active.length < 2) throw new Error("playing with fewer than two active players");
     const current = turnPlayer(state);
     if (!current) throw new Error("playing with no current player");
     if (state.turnSeat !== current.seat) throw new Error("turn seat mismatch");
-    if (state.turnStage === "draw") {
-      for (const player of active) {
-        const hand = state.hands[player.id] ?? [];
-        if (hand.length !== state.config.handSize) {
-          throw new Error(`hand size ${hand.length} for ${player.id}`);
-        }
-      }
-    } else {
-      const hand = state.hands[current.id] ?? [];
-      if (hand.length !== state.config.handSize + 1) {
-        throw new Error(`discard-stage hand size ${hand.length} for ${current.id}`);
-      }
-    }
     if (state.turnLimit !== active.length * state.config.turnLimitPerPlayer) {
       throw new Error("turn limit mismatch");
+    }
+    for (const player of active) {
+      const hand = state.hands[player.id] ?? [];
+      if (hand.length > state.config.handSize + 1) {
+        throw new Error(`hand too large (${hand.length}) for ${player.id}`);
+      }
+      if (player.id === current.id && state.turnStage === "discard" && hand.length < 2) {
+        throw new Error(`discard stage without a drawn card for ${player.id}`);
+      }
     }
   }
 
@@ -114,8 +109,8 @@ function assertState(state: GameState): void {
     assertScoring(state);
     for (const player of state.players) {
       if (player.score < 0) throw new Error("negative score");
-      if (player.score >= state.config.eliminationThreshold && !player.eliminated) {
-        throw new Error(`player ${player.id} over threshold but not eliminated`);
+      if (player.score >= state.config.targetScore && !player.eliminated) {
+        throw new Error(`player ${player.id} over target but not eliminated`);
       }
     }
   }
@@ -131,7 +126,7 @@ function playGame(game: number): GameStats {
   const playerCount = 2 + (game % 5);
   const players = playerList(playerCount, game);
   const seed = `simulation-${game}`;
-  let state = createMatch(seed, players, { eliminationThreshold: 60 }).state;
+  let state = createMatch(seed, players, { targetScore: 100 }).state;
   let turns = 0;
   let rounds = 0;
 
@@ -163,7 +158,7 @@ function playGame(game: number): GameStats {
 }
 
 describe("10,000-game simulation", () => {
-  it("passes every invariant and always terminates", { timeout: 300_000 }, () => {
+  it("passes every invariant and always terminates", { timeout: 600_000 }, () => {
     const winners = new Map<string, number>();
     let totalRounds = 0;
     let totalTurns = 0;

@@ -17,7 +17,7 @@ const URL_OVERRIDE = process.env.LOAD_URL;
 const ROOMS = readInt("LOAD_ROOMS", 10, 1);
 const PLAYERS = readInt("LOAD_PLAYERS", 6, 2, 6);
 const SECONDS = readInt("LOAD_SECONDS", 20, 1);
-const CALL_CHANCE = readInt("LOAD_CALL_CHANCE", 2, 0, 100);
+const SHOW_CHANCE = readInt("LOAD_SHOW_CHANCE", 5, 0, 100);
 
 type GameRoom = Room<unknown, LeastCountStateType>;
 
@@ -115,10 +115,10 @@ async function connectRoom(sdk: ColyseusSDK, index: number): Promise<LoadRoom> {
     `room ${index} to ready`,
     20_000,
   );
-  clients[0]!.room.send("start", {});
+  clients[0]!.room.send("start", { targetScore: 200 });
   await waitUntil(() => host.room.state.phase === "playing", `room ${index} to start`, 20_000);
   await waitUntil(
-    () => clients.every((client) => (client.hand?.cards.length ?? 0) === 5),
+    () => clients.every((client) => (client.hand?.cards.length ?? 0) === 13),
     `room ${index} hands`,
     20_000,
   );
@@ -141,12 +141,13 @@ function act(client: LoadClient): void {
   const signature = `${state.round}:${state.turnSeat}:${state.turnStage}`;
   if (signature === client.lastSignature) return;
 
-  if (state.turnStage === "draw" && client.hand?.cards.length === 5) {
+  if (state.turnStage === "act" && client.hand?.cards.length === 13) {
     client.lastSignature = signature;
     client.lastActionAt = now();
     client.actions++;
-    if (Math.random() * 100 < CALL_CHANCE) {
-      room.send("action", { type: "call" });
+    if (client.hand.canShow && Math.random() * 100 < SHOW_CHANCE) {
+      client.pendingSince = now();
+      room.send("action", { type: "show" });
     } else {
       client.pendingSince = now();
       room.send("action", { type: "draw", source: "deck" });
@@ -154,7 +155,7 @@ function act(client: LoadClient): void {
     return;
   }
 
-  if (state.turnStage === "discard" && client.hand?.cards.length === 6) {
+  if (state.turnStage === "discard" && client.hand?.cards.length === 14) {
     const cardId = client.hand.cards.at(-1);
     if (!cardId) return;
     client.lastSignature = signature;
@@ -182,13 +183,12 @@ async function main(): Promise<void> {
       BOT_MOVE_DELAY_MS: "100",
       RECONNECT_SECONDS: "30",
       ROUND_INTERMISSION_MS: "500",
-      ELIMINATION_THRESHOLD: "1000000",
-      TURN_LIMIT_PER_PLAYER: "12",
+      TURN_LIMIT_PER_PLAYER: "20",
     });
     url = server.url;
   }
   console.log(
-    `[load] ${ROOMS} rooms x ${PLAYERS} players for ${SECONDS}s against ${url} (call chance ${CALL_CHANCE}%)`,
+    `[load] ${ROOMS} rooms x ${PLAYERS} players for ${SECONDS}s against ${url} (show chance ${SHOW_CHANCE}%)`,
   );
 
   const sdk = new ColyseusSDK(url);

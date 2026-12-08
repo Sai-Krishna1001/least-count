@@ -1,5 +1,13 @@
 import { expect, test } from "@playwright/test";
-import { createTable, findCaller, handIds, joinTable, readyUp, startMatch } from "../e2e/helpers";
+import {
+  HAND_SIZE,
+  createTable,
+  findTurn,
+  handIds,
+  joinTable,
+  readyUp,
+  startMatch,
+} from "../e2e/helpers";
 
 test("live deployment connects to the game server and plays a server-authoritative turn", async ({
   browser,
@@ -31,24 +39,26 @@ test("live deployment connects to the game server and plays a server-authoritati
 
     await readyUp(host);
     await readyUp(guest);
-    await startMatch(host);
+    await startMatch(host, 100);
 
     const hostCards = await handIds(host);
     const guestCards = await handIds(guest);
-    expect(new Set(hostCards).size).toBe(5);
-    expect(new Set(guestCards).size).toBe(5);
+    expect(new Set(hostCards).size).toBe(HAND_SIZE);
+    expect(new Set(guestCards).size).toBe(HAND_SIZE);
+    expect(new Set([...hostCards, ...guestCards]).size).toBe(HAND_SIZE * 2);
     expect(hostCards.some((card) => guestCards.includes(card))).toBe(false);
     await expect(host.locator(".opponent [data-card-id]")).toHaveCount(0);
     await expect(guest.locator(".opponent [data-card-id]")).toHaveCount(0);
 
-    const first = await findCaller([host, guest]);
-    const before = await handIds(first);
-    await first.getByTestId("draw-deck").click();
-    await expect(first.locator('[data-testid="hand"] [data-card-id]')).toHaveCount(6);
-    const drawn = await handIds(first);
+    const first = await findTurn([host, guest]);
+    expect(first).not.toBeNull();
+    const before = await handIds(first!);
+    await first!.getByTestId("draw-deck").click();
+    await expect(first!.locator('[data-testid="hand"] [data-card-id]')).toHaveCount(HAND_SIZE + 1);
+    const drawn = await handIds(first!);
     expect(before.every((card) => drawn.includes(card))).toBe(true);
-    await first.locator('[data-testid="hand"] [data-card-id]').first().click();
-    await expect(first.locator('[data-testid="hand"] [data-card-id]')).toHaveCount(5);
+    await first!.locator('[data-testid="hand"] [data-card-id]').first().click();
+    await expect(first!.locator('[data-testid="hand"] [data-card-id]')).toHaveCount(HAND_SIZE);
 
     const server = (process.env.NEXT_PUBLIC_GAME_SERVER_URL ?? "https://least-count.fly.dev")
       .replace(/^https:/, "wss:")

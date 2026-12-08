@@ -1,7 +1,10 @@
+import type { Rank } from "./cards.js";
+
 export type Phase = "playing" | "round_end" | "match_end";
-export type TurnStage = "draw" | "discard";
-export type DrawSource = "deck" | "discard";
-export type RoundEndReason = "call" | "turn_limit";
+/** `act` is the start of a turn; `discard` is after a draw or open-card take. */
+export type TurnStage = "act" | "discard";
+export type DrawSource = "deck" | "open";
+export type RoundEndReason = "show" | "turn_limit";
 
 export interface PlayerInit {
   readonly id: string;
@@ -10,17 +13,16 @@ export interface PlayerInit {
 
 export interface GameOptions {
   readonly handSize?: number;
-  readonly eliminationThreshold?: number;
+  /** Cumulative score at which a player is eliminated. */
+  readonly targetScore?: number;
   readonly turnLimitPerPlayer?: number;
-  readonly callerPenalty?: number;
 }
 
 export interface GameConfig {
-  readonly rulesVersion: 1;
+  readonly rulesVersion: 2;
   readonly handSize: number;
-  readonly eliminationThreshold: number;
+  readonly targetScore: number;
   readonly turnLimitPerPlayer: number;
-  readonly callerPenalty: number;
 }
 
 export interface PlayerState {
@@ -34,8 +36,9 @@ export interface PlayerState {
 export interface RoundResult {
   round: number;
   reason: RoundEndReason;
-  callerId: string | null;
-  callSucceeded: boolean | null;
+  showerId: string | null;
+  /** `null` unless the round ended on a show. */
+  showValid: boolean | null;
   hands: Record<string, string[]>;
   totals: Record<string, number>;
   roundPoints: Record<string, number>;
@@ -57,10 +60,12 @@ export interface GameState {
   turnLimit: number;
   drawPile: string[];
   discardPile: string[];
+  /** Public by rule: the deal places one joker on top of the closed deck. */
+  jokerOnTop: boolean;
   /** Server-only. Never serialise this object directly to clients. */
   hands: Record<string, string[]>;
   drewFrom: DrawSource | null;
-  calledBy: string | null;
+  showerId: string | null;
   roundResult: RoundResult | null;
   winnerId: string | null;
   players: PlayerState[];
@@ -70,7 +75,9 @@ export interface GameState {
 export type GameAction =
   | { type: "draw"; playerId: string; source: DrawSource }
   | { type: "discard"; playerId: string; cardId: string }
-  | { type: "call"; playerId: string };
+  | { type: "drop_open"; playerId: string }
+  | { type: "drop_set"; playerId: string; rank: Rank }
+  | { type: "show"; playerId: string };
 
 export type ReplayStep = GameAction | { type: "next_round" } | { type: "auto"; playerId: string };
 
@@ -81,17 +88,20 @@ export type GameEvent =
       dealerId: string;
       turnPlayerId: string;
       activePlayerIds: string[];
+      jokerOnTop: boolean;
     }
   | { type: "turn_started"; playerId: string }
   | { type: "drew"; playerId: string; source: DrawSource; cardId: string | null }
   | { type: "discarded"; playerId: string; cardId: string }
-  | { type: "called"; playerId: string }
+  | { type: "dropped_open"; playerId: string; rank: Rank; cardIds: string[] }
+  | { type: "dropped_set"; playerId: string; rank: Rank; cardIds: string[] }
+  | { type: "shown"; playerId: string; total: number; valid: boolean }
   | {
       type: "round_ended";
       round: number;
       reason: RoundEndReason;
-      callerId: string | null;
-      callSucceeded: boolean | null;
+      showerId: string | null;
+      showValid: boolean | null;
       winnerId: string | null;
     }
   | { type: "player_eliminated"; playerId: string }
@@ -103,7 +113,11 @@ export type RuleErrorCode =
   | "NOT_YOUR_TURN"
   | "WRONG_STAGE"
   | "DRAW_PILE_EMPTY"
+  | "OPEN_CARD_EMPTY"
   | "CARD_NOT_IN_HAND"
+  | "NO_MATCHING_CARDS"
+  | "SET_TOO_SMALL"
+  | "SHOW_TOO_HIGH"
   | "NO_ACTIVE_PLAYERS"
   | "INVALID_ACTION"
   | "INVALID_CONFIG";

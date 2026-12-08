@@ -1,19 +1,23 @@
 import { expect, test } from "@playwright/test";
 import {
+  HAND_SIZE,
   createTable,
   expectNoHorizontalOverflow,
-  findCaller,
+  findTurn,
   handIds,
   joinTable,
+  playTurn,
+  playUntilMatchResult,
   readyUp,
   startMatch,
   waitForHand,
 } from "./helpers";
 
 test.describe("desktop match", () => {
-  test("creates, joins, plays a called round and crowns a winner without leaking hands", async ({
+  test("creates, joins, plays rounds to the match target and never leaks hands", async ({
     browser,
   }) => {
+    test.setTimeout(180_000);
     const hostContext = await browser.newContext();
     const guestContext = await browser.newContext();
     const host = await hostContext.newPage();
@@ -29,15 +33,16 @@ test.describe("desktop match", () => {
 
       await readyUp(host);
       await readyUp(guest);
-      await startMatch(host);
+      await startMatch(host, 100);
       await waitForHand(guest);
 
       // Each browser only has its own private hand in the DOM. The shared
       // player panels render card backs with no card identity at all.
       const hostCards = await handIds(host);
       const guestCards = await handIds(guest);
-      expect(new Set(hostCards).size).toBe(5);
-      expect(new Set(guestCards).size).toBe(5);
+      expect(new Set(hostCards).size).toBe(HAND_SIZE);
+      expect(new Set(guestCards).size).toBe(HAND_SIZE);
+      expect(new Set([...hostCards, ...guestCards]).size).toBe(HAND_SIZE * 2);
       expect(hostCards.some((card) => guestCards.includes(card))).toBe(false);
 
       await expect(host.locator(".opponent [data-card-id]")).toHaveCount(0);
@@ -48,33 +53,29 @@ test.describe("desktop match", () => {
       for (const card of guestCards) expect(hostHtml).not.toContain(card);
       for (const card of hostCards) expect(guestHtml).not.toContain(card);
 
-      // The player whose turn it is can call before drawing; nobody else can.
-      const first = await findCaller([host, guest]);
+      // Only the player on turn has a live turn banner; the other cannot act.
+      const first = await findTurn([host, guest]);
+      expect(first).not.toBeNull();
       const second = first === host ? guest : host;
-      await expect(second.getByTestId("call-least-count")).toHaveCount(0);
+      await expect(second.getByTestId("turn-banner")).not.toContainText("Your turn");
 
-      // A full turn: draw one card, then discard one back down to five.
-      const firstCards = await handIds(first);
-      await first.getByTestId("draw-deck").click();
-      await expect(first.locator('[data-testid="hand"] [data-card-id]')).toHaveCount(6);
-      const drawn = await handIds(first);
-      expect(drawn.length).toBe(6);
-      expect(firstCards.every((card) => drawn.includes(card))).toBe(true);
-      await first.locator('[data-testid="hand"] [data-card-id]').first().click();
-      await expect(first.locator('[data-testid="hand"] [data-card-id]')).toHaveCount(5);
+      // A full turn: draw one card, then discard one back down to thirteen.
+      await playTurn(first!);
+      await expect(first!.locator('[data-testid="hand"] [data-card-id]')).toHaveCount(HAND_SIZE);
 
-      // The next player calls; the one-point limit ends the match immediately.
-      const caller = await findCaller([host, guest]);
-      await caller.getByTestId("call-least-count").click();
+      // Rounds continue until a player crosses the 100-point target.
+      await playUntilMatchResult([host, guest]);
 
-      await expect(host.getByTestId("match-result")).toBeVisible({ timeout: 15_000 });
-      await expect(guest.getByTestId("match-result")).toBeVisible({ timeout: 15_000 });
+      await expect(host.getByTestId("match-result")).toBeVisible();
+      await expect(guest.getByTestId("match-result")).toBeVisible();
       await expect(host.getByTestId("winner-name")).not.toBeEmpty();
-      await expect(host.getByTestId("match-result").getByText("Eliminated")).toBeVisible();
+      await expect(host.getByTestId("match-result")).toContainText("Eliminated");
       await expect(host.getByTestId("match-seed")).toHaveText(/^[0-9a-f-]{36}$/i);
       await expect(host.getByTestId("match-seed")).not.toHaveText("unavailable");
       // Both final hands are revealed alongside the standings.
-      await expect(host.locator(".match-modal .mini-hand .playing-card")).toHaveCount(10);
+      await expect(host.locator(".match-modal .mini-hand .playing-card")).toHaveCount(
+        HAND_SIZE * 2,
+      );
     } finally {
       await hostContext.close();
       await guestContext.close();
@@ -124,12 +125,15 @@ test.describe("desktop match", () => {
 });
 
 test.describe("desktop layout", () => {
-  test("home and lobby fit the viewport", async ({ page }) => {
+  test("home, lobby and target picker fit the viewport", async ({ page }) => {
     await page.goto("/");
     await expect(page.getByTestId("name-input")).toBeVisible();
     await expectNoHorizontalOverflow(page);
     const roomId = await createTable(page, "Ada");
     expect(roomId.length).toBeGreaterThan(0);
+    await expect(page.getByTestId("target-100")).toBeVisible();
+    await expect(page.getByTestId("target-150")).toBeVisible();
+    await expect(page.getByTestId("target-200")).toBeVisible();
     await expectNoHorizontalOverflow(page);
   });
 });

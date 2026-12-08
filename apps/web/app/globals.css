@@ -1916,7 +1916,7 @@ input:focus-visible {
   background: rgba(255, 255, 255, 0.015);
 }
 
-.result-row.is-caller {
+.result-row.is-shower {
   border-color: rgba(216, 185, 119, 0.4);
   background: rgba(216, 185, 119, 0.04);
 }
@@ -2493,6 +2493,387 @@ input:focus-visible {
 
   .opponents {
     grid-template-columns: 1fr;
+  }
+}
+
+/* ---------- Rules v2 controls, target picker and install prompt ---------- */
+
+html {
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+
+body {
+  overscroll-behavior-y: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.target-chip {
+  padding: 6px 12px;
+  border-radius: 999px;
+  border: 1px solid rgba(216, 185, 119, 0.3);
+  font-family: var(--mono);
+  font-size: 0.62rem;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--brass);
+}
+
+.target-picker {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.02);
+}
+
+.target-label {
+  font-family: var(--mono);
+  font-size: 0.58rem;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--ink-faint);
+}
+
+.target-options {
+  display: flex;
+  gap: 8px;
+}
+
+.target-option {
+  flex: 1;
+  padding: 8px 0;
+  border-radius: 9px;
+  border: 1px solid var(--line);
+  background: transparent;
+  color: var(--ink-dim);
+  font-family: var(--mono);
+  font-size: 0.82rem;
+  cursor: pointer;
+  transition:
+    border-color 0.15s ease,
+    background 0.15s ease,
+    color 0.15s ease;
+}
+
+.target-option.is-active {
+  border-color: var(--brass);
+  background: rgba(216, 185, 119, 0.12);
+  color: var(--brass-bright);
+}
+
+.target-option:disabled {
+  cursor: not-allowed;
+  opacity: 0.7;
+}
+
+.target-picker small {
+  font-size: 0.7rem;
+  line-height: 1.4;
+  color: var(--ink-faint);
+}
+
+.action-row {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px;
+  margin-top: 4px;
+}
+
+.action-row .button-small {
+  padding: 8px 12px;
+  font-size: 0.72rem;
+}
+
+.install-prompt {
+  position: fixed;
+  left: 16px;
+  bottom: max(16px, env(safe-area-inset-bottom));
+  z-index: 70;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 16px;
+  border-radius: 999px;
+  border: 1px solid var(--brass);
+  background: rgba(13, 33, 25, 0.96);
+  color: var(--brass-bright);
+  font-family: var(--mono);
+  font-size: 0.68rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  cursor: pointer;
+  box-shadow: var(--shadow);
+}
+
+.install-prompt:disabled {
+  opacity: 0.6;
+}
+
+/* ---------- Landscape phone / installed PWA ---------- */
+
+@media (orientation: landscape) and (max-height: 620px) {
+  .app {
+    width: 100%;
+    padding: 0 max(10px, env(safe-area-inset-right)) max(6px, env(safe-area-inset-bottom))
+      max(10px, env(safe-area-inset-left));
+  }
+
+  .topbar {
+    padding: 6px 0;
+    gap: 10px;
+  }
+
+  .brand-mark {
+    width: 30px;
+    height: 30px;
+    font-size: 0.9rem;
+  }
+
+  .brand-name {
+    font-size: 0.9rem;
+  }
+
+  .brand-tag {
+    display: none;
+  }
+
+  .icon-button {
+    padding: 6px 10px;
+    font-size: 0.56rem;
+  }
+
+  .table-view {
+    gap: 8px;
+    padding-top: 8px;
+  }
+
+  .table-strip {
+    gap: 8px;
+    flex-wrap: nowrap;
+  }
+
+  .round-chip,
+  .turn-chip,
+  .deck-chip,
+  .target-chip {
+    padding: 4px 9px;
+    font-size: 0.54rem;
+  }
+
+  .turn-timer {
+    flex: 0 1 190px;
+    min-width: 120px;
+  }
+
+  .opponents {
+    display: flex;
+    gap: 6px;
+    overflow-x: auto;
+    padding-bottom: 2px;
+  }
+
+  .opponent {
+    flex: 0 0 auto;
+    min-width: 150px;
+    padding: 8px 10px;
+    gap: 6px;
+  }
+
+  .opponent-hand {
+    display: none;
+  }
+
+  .opponent-badges {
+    gap: 4px;
+  }
+
+  .felt {
+    grid-template-columns: 1fr;
+    padding: 10px 12px;
+    border-radius: 16px;
+  }
+
+  .felt-ring {
+    display: none;
+  }
+
+  .table-center {
+    gap: 12px;
+    flex-wrap: nowrap;
+  }
+
+  .turn-console {
+    flex: 1 1 auto;
+    max-width: none;
+    gap: 4px;
+  }
+
+  .turn-console h2 {
+    font-size: 1.05rem;
+  }
+
+  .console-copy {
+    font-size: 0.68rem;
+    line-height: 1.35;
+    max-width: 46ch;
+  }
+
+  .console-note {
+    font-size: 0.52rem;
+  }
+
+  .action-row {
+    gap: 4px;
+  }
+
+  .action-row .button-small {
+    padding: 6px 9px;
+    font-size: 0.6rem;
+  }
+
+  .pile {
+    gap: 4px;
+    padding: 4px;
+  }
+
+  .deck-stack,
+  .discard-card {
+    width: 44px;
+    height: 63px;
+  }
+
+  .pile-caption strong {
+    font-size: 0.5rem;
+  }
+
+  .pile-caption span {
+    font-size: 0.5rem;
+  }
+
+  .table-feed {
+    display: none;
+  }
+
+  .own-panel {
+    gap: 6px;
+    padding: 8px 10px;
+  }
+
+  .own-meta {
+    gap: 8px;
+    flex-wrap: nowrap;
+  }
+
+  .own-identity .avatar {
+    width: 30px;
+    height: 30px;
+  }
+
+  .own-identity strong {
+    font-size: 0.9rem;
+  }
+
+  .own-stats {
+    gap: 14px;
+  }
+
+  .own-stats strong {
+    font-size: 1.1rem;
+  }
+
+  .hand {
+    gap: 0;
+    min-height: 0;
+    padding: 2px 4px;
+    flex-wrap: nowrap;
+    justify-content: flex-start;
+    overflow-x: auto;
+    overflow-y: hidden;
+    scrollbar-width: none;
+  }
+
+  .hand::-webkit-scrollbar {
+    display: none;
+  }
+
+  .playing-card {
+    --card-w: 46px;
+    --card-h: 66px;
+    padding: 4px 5px;
+  }
+
+  .card-small {
+    --card-w: 46px;
+    --card-h: 66px;
+  }
+
+  .hand .playing-card + .playing-card {
+    margin-left: -18px;
+  }
+
+  .hand .playing-card:hover:not(:disabled) {
+    transform: translateY(-6px);
+  }
+
+  .hand-hint {
+    font-size: 0.66rem;
+    min-height: 0;
+  }
+
+  .hand-skeleton {
+    gap: 2px;
+    overflow: hidden;
+  }
+
+  .modal-backdrop {
+    padding: 8px;
+    align-items: flex-start;
+  }
+
+  .modal {
+    max-height: calc(100dvh - 16px);
+    padding: 16px;
+  }
+
+  .result-row {
+    grid-template-columns: minmax(120px, 1fr) minmax(0, 1.4fr) auto;
+  }
+
+  .result-hand {
+    grid-column: 1 / -1;
+    order: 3;
+  }
+
+  .result-badges {
+    grid-column: 3;
+    grid-row: 1;
+  }
+
+  .toast-stack {
+    bottom: 8px;
+    right: 8px;
+  }
+
+  .install-prompt {
+    bottom: max(8px, env(safe-area-inset-bottom));
+    padding: 8px 12px;
+    font-size: 0.58rem;
+  }
+}
+
+/* Landscape tablets and desktop with limited height */
+@media (orientation: landscape) and (min-height: 621px) and (max-height: 780px) {
+  .hand {
+    gap: 4px;
+  }
+
+  .hand .playing-card {
+    --card-w: 58px;
+    --card-h: 84px;
   }
 }
 

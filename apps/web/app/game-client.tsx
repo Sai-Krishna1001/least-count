@@ -79,30 +79,31 @@ function HomeView({
     <div className="home">
       <section className="hero">
         <div className="hero-copy">
-          <p className="eyebrow">Two to six players · one shared deck</p>
+          <p className="eyebrow">Two to six players · two decks · thirteen cards each</p>
           <h1>
-            Keep your count low.
+            Shed your hand.
             <br />
-            <em>Call it before anyone else.</em>
+            <em>Show the lowest count.</em>
           </h1>
           <p className="lede">
-            A real-time card table with private hands and a server that checks every move. Share a
-            code, take a seat, and play a full match from a laptop or a phone.
+            A real-time card table with private hands and a server that checks every move. Draw,
+            drop sets, and show at ten points or fewer. Share a code and play a full match from a
+            laptop or a phone.
           </p>
           <div className="hero-chips" aria-label="Game facts">
             <span>2–6 players</span>
+            <span>13 cards each</span>
             <span>45-second turns</span>
-            <span>100-point limit</span>
-            <span>Server authoritative</span>
+            <span>Target 100 / 150 / 200</span>
           </div>
           <div className="hero-proof">
             <div>
-              <strong>5</strong>
+              <strong>13</strong>
               <span>private cards each</span>
             </div>
             <div>
-              <strong>1</strong>
-              <span>shared discard pile</span>
+              <strong>2</strong>
+              <span>jokers in the deck</span>
             </div>
             <div>
               <strong>0</strong>
@@ -208,39 +209,40 @@ function HomeView({
       </section>
 
       <section className="how" aria-label="How a round works">
-        <SectionTitle eyebrow="The shape of a round" title="Draw. Discard. Call it.">
-          Five cards stay in front of you. Each turn is one card in and one card out.
+        <SectionTitle eyebrow="The shape of a round" title="Draw. Drop. Show.">
+          Thirteen cards stay in front of you. Each turn is one card in and one out, a drop, or a
+          show.
         </SectionTitle>
         <div className="how-grid">
           <article className="how-card">
             <span className="how-number">01</span>
-            <h3>Five private cards</h3>
+            <h3>Thirteen private cards</h3>
             <p>
-              Every player is dealt five cards from a double deck with four jokers. Nobody can see
+              Every player is dealt thirteen cards from two decks and two jokers. Nobody can see
               another hand in the browser — not even by opening developer tools.
             </p>
           </article>
           <article className="how-card">
             <span className="how-number">02</span>
-            <h3>Draw one, discard one</h3>
+            <h3>Draw or drop</h3>
             <p>
-              Take the hidden top card, or take the visible top discard. Then return to five. Aces
-              count 1, face cards 10, jokers 20.
+              Take the closed top card or the open card, then discard one. Or skip the draw and drop
+              every card matching the open rank, or a set of three or more.
             </p>
           </article>
           <article className="how-card">
             <span className="how-number">03</span>
-            <h3>Call the lowest count</h3>
+            <h3>Show at ten or less</h3>
             <p>
-              At the start of your turn, call if you are strictly lower than every other hand. Win
-              the round with 0 points; get caught and add 20 to your hand.
+              At the start of your turn, show if your hand totals 10 or fewer. If nobody is lower
+              you win the round; if someone is, the highest hand becomes your penalty.
             </p>
           </article>
         </div>
       </section>
 
       <footer className="home-foot">
-        <span>Least Count · rules version 1</span>
+        <span>Least Count · rules version 2</span>
         <span>Built for desktop and mobile · every action checked server-side</span>
       </footer>
     </div>
@@ -285,6 +287,8 @@ function LobbyView({
   status,
   inviteUrl,
   copied,
+  target,
+  onTarget,
   onCopyCode,
   onCopyLink,
   onShare,
@@ -297,6 +301,8 @@ function LobbyView({
   status: ConnectionStatus;
   inviteUrl: string;
   copied: "code" | "link" | null;
+  target: number;
+  onTarget: (value: number) => void;
   onCopyCode: () => void;
   onCopyLink: () => void;
   onShare: () => void;
@@ -309,6 +315,7 @@ function LobbyView({
   const allReady = connectedPlayers.length >= 2 && connectedPlayers.every((player) => player.ready);
   const openSeats = Math.max(0, 6 - snapshot.players.length);
   const notReady = connectedPlayers.filter((player) => !player.ready).length;
+  const targets = [100, 150, 200];
 
   return (
     <div className="lobby">
@@ -379,6 +386,30 @@ function LobbyView({
             <li>Host starts the first round</li>
           </ul>
 
+          <div className="target-picker" role="group" aria-label="Match target">
+            <span className="target-label">Match target</span>
+            <div className="target-options">
+              {targets.map((value) => (
+                <button
+                  key={value}
+                  type="button"
+                  className={`target-option ${target === value ? "is-active" : ""}`}
+                  onClick={() => isHost && onTarget(value)}
+                  disabled={!isHost || status !== "connected"}
+                  aria-pressed={target === value}
+                  data-testid={`target-${value}`}
+                >
+                  {value}
+                </button>
+              ))}
+            </div>
+            <small>
+              {isHost
+                ? "Last player under the target wins."
+                : "The host chooses the target before the deal."}
+            </small>
+          </div>
+
           <button
             type="button"
             className={`button button-wide ${me?.ready ? "button-ghost" : "button-brass"}`}
@@ -406,13 +437,15 @@ function LobbyView({
 
         <section className="lobby-rules">
           <p className="eyebrow">The short version</p>
-          <h2>Lowest hand wins the round.</h2>
+          <h2>Show the lowest hand.</h2>
           <ul>
-            <li>Call only before you draw.</li>
-            <li>Your total must be strictly lower than every other hand.</li>
-            <li>Win the round with 0 points; add your hand total when you do not.</li>
-            <li>A failed call adds 20 to your hand total.</li>
-            <li>Reach 100 cumulative points and you are out.</li>
+            <li>Thirteen cards each from two decks and two jokers.</li>
+            <li>
+              On your turn: draw and discard, drop the open rank, drop a set of three, or show.
+            </li>
+            <li>Show only at the start of your turn with a hand total of 10 or fewer.</li>
+            <li>If someone is strictly lower, your penalty is the highest hand total.</li>
+            <li>Cross the match target and you are out; the last player under it wins.</li>
           </ul>
         </section>
 
@@ -482,6 +515,7 @@ export function GameClient() {
   const [joinCode, setJoinCode] = useState("");
   const [mode, setMode] = useState<"create" | "join">("create");
   const [soundOn, setSoundOn] = useState(true);
+  const [target, setTarget] = useState(100);
   const [copied, setCopied] = useState<"code" | "link" | null>(null);
   const copyTimerRef = useRef<number | null>(null);
   const prevTurnRef = useRef<string | null>(null);
@@ -514,7 +548,7 @@ export function GameClient() {
     prevTurnRef.current = turnKey;
 
     if (prevPhaseRef.current === "playing" && current.phase === "round_end") {
-      playSound("round", soundOn);
+      playSound(current.lastRound?.reason === "show" ? "show" : "round", soundOn);
     }
     if (prevPhaseRef.current !== "match_end" && current.phase === "match_end") {
       playSound("win", soundOn);
@@ -667,13 +701,15 @@ export function GameClient() {
           status={game.status}
           inviteUrl={inviteUrl}
           copied={copied}
+          target={target}
+          onTarget={setTarget}
           onCopyCode={() => void copyText("code", game.roomId)}
           onCopyLink={() => void copyText("link", inviteUrl)}
           onShare={() => void shareInvite()}
           onReady={() =>
             game.setReady(!snapshot.players.find((p) => p.id === game.playerId)?.ready)
           }
-          onStart={game.startMatch}
+          onStart={() => game.startMatch(target)}
         />
       ) : (
         <>
@@ -686,7 +722,9 @@ export function GameClient() {
             serverNow={serverNow}
             onDraw={game.draw}
             onDiscard={game.discard}
-            onCall={game.callLeastCount}
+            onDropOpen={game.dropOpen}
+            onDropSet={game.dropSet}
+            onShow={game.show}
           />
           {snapshot.phase === "round_end" && snapshot.lastRound ? (
             <RoundResultView snapshot={snapshot} serverNow={serverNow} />

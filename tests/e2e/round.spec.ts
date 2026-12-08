@@ -1,9 +1,18 @@
 import { expect, test } from "@playwright/test";
-import { createTable, findCaller, joinTable, readyUp, startMatch, waitForHand } from "./helpers";
+import {
+  HAND_SIZE,
+  createTable,
+  joinTable,
+  playUntilRoundResult,
+  readyUp,
+  startMatch,
+  waitForHand,
+} from "./helpers";
 
-test("reveals every hand after a call and deals the next round automatically", async ({
+test("reveals every hand at the turn limit and deals the next round automatically", async ({
   browser,
 }) => {
+  test.setTimeout(120_000);
   const hostContext = await browser.newContext();
   const guestContext = await browser.newContext();
   const host = await hostContext.newPage();
@@ -14,26 +23,27 @@ test("reveals every hand after a call and deals the next round automatically", a
     await joinTable(guest, roomId, "Blaise");
     await readyUp(host);
     await readyUp(guest);
-    await startMatch(host);
+    await startMatch(host, 100);
     await waitForHand(guest);
+    await expect(host.getByText("Target 100", { exact: true })).toBeVisible();
 
-    const caller = await findCaller([host, guest]);
-    await caller.getByTestId("call-least-count").click();
+    // The e2e server ends the round after two turns per player. Both players
+    // draw and discard, so the round closes on the turn limit without a show.
+    await playUntilRoundResult([host, guest]);
 
-    // The round result reveals all ten cards and shows a live countdown to the
-    // next deal on both screens.
     await expect(host.getByTestId("round-result")).toBeVisible();
     await expect(guest.getByTestId("round-result")).toBeVisible();
-    await expect(host.locator(".result-hand .playing-card")).toHaveCount(10);
-    await expect(guest.locator(".result-hand .playing-card")).toHaveCount(10);
+    await expect(host.locator(".result-hand .playing-card")).toHaveCount(HAND_SIZE * 2);
+    await expect(guest.locator(".result-hand .playing-card")).toHaveCount(HAND_SIZE * 2);
+    await expect(host.getByTestId("round-result")).toContainText(/turn limit/i);
     await expect(host.getByTestId("next-round-countdown")).toBeVisible();
     await expect(
-      host.getByTestId("round-result").getByText(/Successful call|Failed call/),
+      host.getByTestId("round-result").getByText(/lowest hand scored zero/i),
     ).toBeVisible();
 
     // The intermission completes by itself and round two is dealt.
-    await expect(host.getByTestId("round-result")).toBeHidden({ timeout: 15_000 });
-    await expect(guest.getByTestId("round-result")).toBeHidden({ timeout: 15_000 });
+    await expect(host.getByTestId("round-result")).toBeHidden({ timeout: 20_000 });
+    await expect(guest.getByTestId("round-result")).toBeHidden({ timeout: 20_000 });
     await waitForHand(host);
     await waitForHand(guest);
     await expect(host.getByText("Round 2", { exact: true })).toBeVisible();

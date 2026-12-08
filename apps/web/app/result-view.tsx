@@ -13,21 +13,21 @@ function namesList(names: string[]): string {
   return `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
 }
 
-function callerOutcome(result: PublicRoundResult, players: PublicPlayer[]): string {
+function showOutcome(result: PublicRoundResult, players: PublicPlayer[]): string {
   if (result.reason === "turn_limit") {
-    return "The turn limit arrived before a call. The lowest hand scored zero and the rest added their totals.";
+    return "The turn limit arrived before anyone showed. The lowest hand scored zero and the rest added their totals.";
   }
-  const caller = players.find((player) => player.id === result.callerId);
-  if (result.callSucceeded) {
-    return `${caller?.name ?? "The caller"} called Least Count with the only strictly lowest hand.`;
+  const shower = players.find((player) => player.id === result.showerId);
+  if (result.showValid) {
+    return `${shower?.name ?? "The shower"} showed the lowest hand and won the round.`;
   }
   const activeTotals = Object.entries(result.totals);
-  if (activeTotals.length === 0) return "The call failed.";
+  if (activeTotals.length === 0) return "The show failed.";
   const lowest = Math.min(...activeTotals.map(([, total]) => total));
   const lowestNames = activeTotals
     .filter(([, total]) => total === lowest)
     .map(([id]) => players.find((player) => player.id === id)?.name ?? "another player");
-  return `${caller?.name ?? "The caller"} called, but ${namesList(lowestNames)} held a lower hand.`;
+  return `${shower?.name ?? "The shower"} showed, but ${namesList(lowestNames)} held a lower hand. The highest hand sets the penalty.`;
 }
 
 export function RoundResultView({
@@ -54,10 +54,14 @@ export function RoundResultView({
         <header className="modal-head">
           <div>
             <p className="eyebrow">
-              Round {result.round} · {result.reason === "call" ? "called" : "turn limit"}
+              Round {result.round} · {result.reason === "show" ? "shown" : "turn limit"}
             </p>
             <h2 id="round-result-title">
-              {result.reason === "call" ? "The call is in" : "The round closes"}
+              {result.reason === "show"
+                ? result.showValid
+                  ? "The lowest hand wins"
+                  : "The show was beaten"
+                : "The round closes"}
             </h2>
           </div>
           <span className="countdown-chip" data-testid="next-round-countdown">
@@ -65,7 +69,7 @@ export function RoundResultView({
           </span>
         </header>
 
-        <p className="result-lede">{callerOutcome(result, snapshot.players)}</p>
+        <p className="result-lede">{showOutcome(result, snapshot.players)}</p>
 
         <div className="result-list">
           {snapshot.players.map((player) => {
@@ -73,11 +77,11 @@ export function RoundResultView({
             const total = result.totals[player.id];
             const gained = result.roundPoints[player.id] ?? 0;
             const after = result.scoresAfter[player.id] ?? player.score;
-            const isCaller = result.callerId === player.id;
+            const isShower = result.showerId === player.id;
             return (
               <article
                 key={player.id}
-                className={`result-row ${isCaller ? "is-caller" : ""} ${
+                className={`result-row ${isShower ? "is-shower" : ""} ${
                   eliminated.has(player.id) ? "is-eliminated" : ""
                 }`}
                 data-testid={`round-player-${player.id}`}
@@ -88,7 +92,7 @@ export function RoundResultView({
                     <strong>{player.name}</strong>
                     <span>
                       {cards ? `${cards.length} cards` : "already out"}
-                      {isCaller ? " · caller" : ""}
+                      {isShower ? " · shower" : ""}
                     </span>
                   </div>
                 </div>
@@ -111,11 +115,11 @@ export function RoundResultView({
                 </div>
                 <div className="result-badges">
                   {eliminated.has(player.id) ? <Badge tone="bad">Eliminated</Badge> : null}
-                  {isCaller && result.callSucceeded === false ? (
-                    <Badge tone="warn">Failed call</Badge>
+                  {isShower && result.showValid === false ? (
+                    <Badge tone="warn">Wrong show</Badge>
                   ) : null}
-                  {isCaller && result.callSucceeded === true ? (
-                    <Badge tone="good">Successful call</Badge>
+                  {isShower && result.showValid === true ? (
+                    <Badge tone="good">Won the round</Badge>
                   ) : null}
                 </div>
               </article>
@@ -177,8 +181,8 @@ export function MatchEndView({
         </h2>
         <p className="match-lede">
           {winner?.eliminated
-            ? "Everyone crossed the limit together; the tiebreak went to the lowest final score."
-            : `${winner?.name ?? "The winner"} is the last player under 100 points.`}
+            ? "Everyone crossed the target together; the tiebreak went to the lowest final score."
+            : `${winner?.name ?? "The winner"} is the last player under ${snapshot.targetScore} points.`}
         </p>
 
         <div className="match-stats">

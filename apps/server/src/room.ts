@@ -1,17 +1,22 @@
 import { randomUUID } from "node:crypto";
 import { Room, type Client } from "colyseus";
 import {
+  SHOW_MAX_TOTAL,
   applyAction,
   autoTurn,
   beginNextRound,
+  cardsOfRank,
   createMatch,
+  droppableRanks,
   handTotal,
+  openRank,
   playerById,
   turnPlayer,
   type GameAction,
   type GameEvent,
   type GameOptions,
   type GameState,
+  type Rank,
   type ReplayStep,
 } from "@least-count/engine";
 import {
@@ -22,21 +27,26 @@ import {
   ReadyMessageSchema,
   ROOM_NAME,
   STATE_VERSION,
+  StartMessageSchema,
   type ErrorCode,
   type PublicRoundResult,
+  type TargetScore,
 } from "@least-count/protocol";
 import { serverConfig } from "./config.js";
 
 type Timer = { clear(): void };
 
-const GAME_OPTIONS: GameOptions = {
-  eliminationThreshold: serverConfig.eliminationThreshold,
-  turnLimitPerPlayer: serverConfig.turnLimitPerPlayer,
-  callerPenalty: serverConfig.callerPenalty,
-};
+const TURN_LIMIT_PER_PLAYER = serverConfig.turnLimitPerPlayer;
+
+function isTargetScore(value: number): value is TargetScore {
+  return value === 100 || value === 150 || value === 200;
+}
 
 export class LeastCountRoom extends Room<{ state: LeastCountState }> {
   private game: GameState | null = null;
+  private targetScore: TargetScore = isTargetScore(serverConfig.defaultTargetScore)
+    ? (serverConfig.defaultTargetScore as TargetScore)
+    : 100;
   private actionLog: ReplayStep[] = [];
   private turnTimer: Timer | null = null;
   private intermissionTimer: Timer | null = null;
@@ -51,8 +61,8 @@ export class LeastCountRoom extends Room<{ state: LeastCountState }> {
     this.resetPublicState();
 
     this.onMessage("ready", (client, message) => this.handleReady(client, message));
-    this.onMessage("start", (client) => {
-      void this.handleStart(client);
+    this.onMessage("start", (client, message) => {
+      void this.handleStart(client, message);
     });
     this.onMessage("action", (client, message) => this.handleAction(client, message));
 
@@ -222,7 +232,7 @@ export class LeastCountRoom extends Room<{ state: LeastCountState }> {
     state.round = 0;
     state.dealerSeat = -1;
     state.turnSeat = -1;
-    state.turnStage = "draw";
+    state.turnStage = "act";
     state.turnDeadline = 0;
     state.serverTime = Date.now();
     state.turnLimit = 0;
@@ -230,7 +240,9 @@ export class LeastCountRoom extends Room<{ state: LeastCountState }> {
     state.drawCount = 0;
     state.discardCount = 0;
     state.topDiscard = "";
-    state.calledBy = "";
+    state.targetScore = this.targetScore;
+    state.jokerOnTop = false;
+    state.shownBy = "";
     state.winnerId = "";
     state.hostId = "";
     state.seed = "";
@@ -306,7 +318,7 @@ export class LeastCountRoom extends Room<{ state: LeastCountState }> {
     this.updateLobbyStatus();
   }
 
-  private async handleStart(client: Client): Promise<void> {
+  private async handleStart(client: Client, message: unknown): Promise<void> {
     if (this.state.phase !== "lobby") {
       this.sendError(client, "MATCH_STARTED", "The match has already started");
       return;
@@ -314,6 +326,17 @@ export class LeastCountRoom extends Room<{ state: LeastCountState }> {
     if (this.state.hostId !== client.sessionId) {
       this.sendError(client, "NOT_HOST", "Only the host can start the match");
       return;
+    }
+
+    const parsed = StartMessageSchema.safeParse(message ?? {});
+    if (!parsed.success) {
+      this.sendError(client, "INVALID_MESSAGE", "Choose a target of 100, 150 or 200");
+      return;
+    }
+    const requestedTarget = parsed.data.targetScore;
+    if (requestedTarget !== undefined) {
+      this.targetScore = requestedTarget;
+      this.state.targetScore = requestedTarget;
     }
 
     const players = [...this.state.players.values()]
@@ -348,10 +371,14 @@ export class LeastCountRoom extends Room<{ state: LeastCountState }> {
     }
 
     const seed = randomUUID();
+    const options: GameOptions = {
+      targetScore: this.targetScore,
+      turnLimitPerPlayer: TURN_LIMIT_PER_PLAYER,
+    };
     const match = createMatch(
       seed,
       players.map((player) => ({ id: player.id, name: player.name })),
-      GAME_OPTIONS,
+      options,
     );
     this.game = match.state;
     this.actionLog = [];
@@ -362,7 +389,8 @@ export class LeastCountRoom extends Room<{ state: LeastCountState }> {
     await this.lock();
     this.armTurn();
     console.info(
-      `[least-count] match started in ${this.roomId} with ${players.length} players (seed ${seed})`,
+      `[least-count] match started in ${this.roomId} with ${players.length} players ` +
+        `(target ${this.targetScore}, seed ${seed})`,
     );
   }
 
@@ -387,8 +415,12 @@ export class LeastCountRoom extends Room<{ state: LeastCountState }> {
       action = { type: "draw", playerId: player.id, source: parsed.data.source };
     } else if (parsed.data.type === "discard") {
       action = { type: "discard", playerId: player.id, cardId: parsed.data.cardId };
+    } else if (parsed.data.type === "drop_open") {
+      action = { type: "drop_open", playerId: player.id };
+    } else if (parsed.data.type === "drop_set") {
+      action = { type: "drop_set", playerId: player.id, rank: parsed.data.rank as Rank };
     } else {
-      action = { type: "call", playerId: player.id };
+      action = { type: "show", playerId: player.id };
     }
 
     try {
@@ -504,7 +536,9 @@ export class LeastCountRoom extends Room<{ state: LeastCountState }> {
     state.drawCount = game.drawPile.length;
     state.discardCount = game.discardPile.length;
     state.topDiscard = game.discardPile[game.discardPile.length - 1] ?? "";
-    state.calledBy = game.calledBy ?? "";
+    state.targetScore = game.config.targetScore;
+    state.jokerOnTop = game.jokerOnTop;
+    state.shownBy = game.showerId ?? "";
     state.winnerId = game.winnerId ?? "";
     state.seed = game.phase === "match_end" ? game.seed : "";
 
@@ -529,12 +563,12 @@ export class LeastCountRoom extends Room<{ state: LeastCountState }> {
       return winner ? `${winner.name} wins the match.` : "The match is over.";
     }
     if (game.phase === "round_end" && result) {
-      if (result.reason === "call" && result.callerId) {
-        const caller = playerById(game, result.callerId);
-        const name = caller?.name ?? "The caller";
-        return result.callSucceeded
-          ? `${name} called Least Count and won the round.`
-          : `${name} called Least Count and was caught.`;
+      if (result.reason === "show" && result.showerId) {
+        const shower = playerById(game, result.showerId);
+        const name = shower?.name ?? "The player";
+        return result.showValid
+          ? `${name} showed with the lowest hand and won the round.`
+          : `${name} showed but was beaten; the penalty is the highest hand.`;
       }
       return `Round ${result.round} ended at the turn limit.`;
     }
@@ -546,31 +580,60 @@ export class LeastCountRoom extends Room<{ state: LeastCountState }> {
 
   private broadcastHands(events: GameEvent[]): void {
     if (!this.game) return;
+    const game = this.game;
     const drawnBy = new Map<string, string>();
     for (const event of events) {
       if (event.type === "drew") drawnBy.set(event.playerId, event.cardId ?? "");
     }
 
+    const open = openRank(game);
+    const current = turnPlayer(game);
+    const canAct = game.phase === "playing" && game.turnStage === "act";
+
     for (const client of this.clients) {
       const player = this.state.players.get(client.sessionId);
       if (!player) continue;
-      const cards = [...(this.game.hands[player.id] ?? [])];
+      const cards = [...(game.hands[player.id] ?? [])];
+      const isTurn = canAct && current?.id === player.id;
+      const matchingOpen = isTurn && open ? cardsOfRank(cards, open) : [];
+      const droppable = isTurn ? droppableRanks(cards, 3) : [];
       client.send("hand", {
         cards,
         total: handTotal(cards),
         drawnCardId: drawnBy.get(player.id) ?? null,
+        droppableRanks: droppable,
+        canDropOpen: matchingOpen.length > 0,
+        canShow: isTurn && handTotal(cards) <= SHOW_MAX_TOTAL,
       });
     }
   }
 
   private announce(events: GameEvent[]): void {
     for (const event of events) {
-      if (event.type === "called") {
+      if (event.type === "shown") {
+        const player = this.state.players.get(event.playerId);
+        if (player) {
+          this.broadcast("notice", {
+            level: event.valid ? "success" : "warn",
+            message: event.valid
+              ? `${player.name} showed ${event.total} and claimed the round.`
+              : `${player.name} showed ${event.total} but was beaten.`,
+          });
+        }
+      } else if (event.type === "dropped_open") {
         const player = this.state.players.get(event.playerId);
         if (player) {
           this.broadcast("notice", {
             level: "info",
-            message: `${player.name} called Least Count.`,
+            message: `${player.name} dropped ${event.cardIds.length} ${event.rank}(s) matching the open card.`,
+          });
+        }
+      } else if (event.type === "dropped_set") {
+        const player = this.state.players.get(event.playerId);
+        if (player) {
+          this.broadcast("notice", {
+            level: "info",
+            message: `${player.name} dropped a set of ${event.cardIds.length} ${event.rank}s.`,
           });
         }
       } else if (event.type === "player_eliminated") {
@@ -578,7 +641,7 @@ export class LeastCountRoom extends Room<{ state: LeastCountState }> {
         if (player) {
           this.broadcast("notice", {
             level: "warn",
-            message: `${player.name} reached the limit and is eliminated.`,
+            message: `${player.name} reached the target and is out of the match.`,
           });
         }
       } else if (event.type === "match_ended") {

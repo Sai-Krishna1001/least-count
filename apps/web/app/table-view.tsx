@@ -1,6 +1,6 @@
 "use client";
 
-import { cardLabel, cardPoints } from "@least-count/engine";
+import { cardLabel, cardPoints, cardRank } from "@least-count/engine";
 import type { HandMessage } from "@least-count/protocol";
 import { CardBack, PlayingCard } from "./card";
 import { Avatar, Badge, formatCountdown } from "./ui";
@@ -13,9 +13,15 @@ export interface TableViewProps {
   status: ConnectionStatus;
   notices: Notice[];
   serverNow: number;
-  onDraw: (source: "deck" | "discard") => void;
+  onDraw: (source: "deck" | "open") => void;
   onDiscard: (cardId: string) => void;
-  onCall: () => void;
+  onDropOpen: () => void;
+  onDropSet: (rank: string) => void;
+  onShow: () => void;
+}
+
+function stageLabel(turnStage: string): string {
+  return turnStage === "discard" ? "To discard" : "To act";
 }
 
 function OpponentSeat({
@@ -36,22 +42,22 @@ function OpponentSeat({
         <Avatar name={player.name} seat={player.seat} muted={!player.connected} size="small" />
         <div className="opponent-identity">
           <strong>{player.name}</strong>
-          <span>{player.score} pts</span>
+          <span>
+            {player.score} pts · {player.cardCount} cards
+          </span>
         </div>
         {isTurn ? <span className="turn-spark" aria-label="On turn" /> : null}
       </div>
 
       <div className="opponent-hand" aria-label={`${player.cardCount} cards in hand`}>
-        {Array.from({ length: Math.min(player.cardCount, 5) }).map((_, index) => (
+        {Array.from({ length: Math.min(player.cardCount, 6) }).map((_, index) => (
           <CardBack key={index} size="tiny" />
         ))}
-        {player.cardCount > 5 ? <span className="more-cards">+{player.cardCount - 5}</span> : null}
+        {player.cardCount > 6 ? <span className="more-cards">+{player.cardCount - 6}</span> : null}
       </div>
 
       <div className="opponent-badges">
-        {isTurn ? (
-          <Badge tone="good">{turnStage === "draw" ? "To draw" : "To discard"}</Badge>
-        ) : null}
+        {isTurn ? <Badge tone="good">{stageLabel(turnStage)}</Badge> : null}
         {player.bot ? <Badge tone="warn">Bot</Badge> : null}
         {!player.connected && !player.bot ? <Badge tone="bad">Away</Badge> : null}
         {player.eliminated ? <Badge tone="bad">Out</Badge> : null}
@@ -70,7 +76,9 @@ export function TableView({
   serverNow,
   onDraw,
   onDiscard,
-  onCall,
+  onDropOpen,
+  onDropSet,
+  onShow,
 }: TableViewProps) {
   const me = snapshot.players.find((player) => player.id === playerId);
   const opponents = snapshot.players.filter((player) => player.id !== playerId);
@@ -78,27 +86,32 @@ export function TableView({
   const connected = status === "connected";
   const isMyTurn =
     connected && snapshot.phase === "playing" && me !== undefined && snapshot.turnSeat === me.seat;
-  const canDraw = isMyTurn && snapshot.turnStage === "draw";
-  const mustDiscard = isMyTurn && snapshot.turnStage === "discard";
+  const stage = snapshot.turnStage;
+  const canAct = isMyTurn && stage === "act";
+  const mustDiscard = isMyTurn && stage === "discard";
   const remaining = Math.max(0, snapshot.turnDeadline - serverNow);
   const clockTotal = snapshot.phase === "playing" ? 45_000 : 8_000;
   const clockPercent = Math.max(0, Math.min(100, (remaining / clockTotal) * 100));
   const urgent = isMyTurn && remaining <= 10_000;
   const cards = hand
-    ? [...hand.cards].sort((a, b) => cardPoints(b) - cardPoints(a) || a.localeCompare(b))
+    ? [...hand.cards].sort(
+        (a, b) =>
+          cardPoints(b) - cardPoints(a) ||
+          (cardRank(a) ?? "").localeCompare(cardRank(b) ?? "") ||
+          a.localeCompare(b),
+      )
     : [];
   const handTotal = hand?.total ?? 0;
-  const topLabel = snapshot.topDiscard ? cardLabel(snapshot.topDiscard) : "the discard";
-  const lastNotices = notices.slice(-5).reverse();
+  const openRank = snapshot.topDiscard ? cardRank(snapshot.topDiscard) : null;
+  const topLabel = snapshot.topDiscard ? cardLabel(snapshot.topDiscard) : "the open card";
+  const lastNotices = notices.slice(-4).reverse();
 
   return (
     <div className="table-view">
       <div className="table-strip">
         <div className="table-strip-group">
           <span className="round-chip">Round {snapshot.round}</span>
-          <span className="turn-chip">
-            Turn {Math.min(snapshot.turnsTaken + 1, snapshot.turnLimit)} / {snapshot.turnLimit}
-          </span>
+          <span className="target-chip">Target {snapshot.targetScore}</span>
         </div>
         <div className={`turn-timer ${isMyTurn ? "is-mine" : ""} ${urgent ? "is-urgent" : ""}`}>
           <div className="turn-timer-copy">
@@ -113,6 +126,7 @@ export function TableView({
         </div>
         <div className="table-strip-group table-strip-right">
           <span className="deck-chip">Deck {snapshot.drawCount}</span>
+          <span className="deck-chip">Open {snapshot.discardCount}</span>
         </div>
       </div>
 
@@ -125,7 +139,7 @@ export function TableView({
               key={player.id}
               player={player}
               isTurn={snapshot.phase === "playing" && snapshot.turnSeat === player.seat}
-              turnStage={snapshot.turnStage}
+              turnStage={stage}
             />
           ))
         )}
@@ -133,14 +147,15 @@ export function TableView({
 
       <section className="felt" aria-label="The table">
         <div className="felt-ring" aria-hidden="true" />
+
         <div className="table-center">
           <button
             type="button"
-            className={`pile pile-deck ${canDraw ? "pile-live" : ""}`}
+            className={`pile pile-deck ${canAct ? "pile-live" : ""}`}
             onClick={() => onDraw("deck")}
-            disabled={!canDraw || snapshot.drawCount === 0}
+            disabled={!canAct || snapshot.drawCount === 0}
             data-testid="draw-deck"
-            aria-label={`Draw from the deck. ${snapshot.drawCount} cards remain.`}
+            aria-label={`Draw from the closed deck. ${snapshot.drawCount} cards remain.`}
           >
             <span className="deck-stack" aria-hidden="true">
               <CardBack size="small" />
@@ -148,8 +163,10 @@ export function TableView({
               <CardBack size="small" />
             </span>
             <span className="pile-caption">
-              <strong>Deck</strong>
-              <span>{snapshot.drawCount} hidden</span>
+              <strong>Closed deck</strong>
+              <span>
+                {snapshot.drawCount} hidden{snapshot.jokerOnTop ? " · joker on top" : ""}
+              </span>
             </span>
           </button>
 
@@ -160,32 +177,64 @@ export function TableView({
                 <h2>{snapshot.phase === "match_end" ? "Match complete" : "Round complete"}</h2>
                 <p className="console-copy">{snapshot.status}</p>
               </>
-            ) : isMyTurn && snapshot.turnStage === "draw" ? (
+            ) : canAct ? (
               <>
-                <p className="eyebrow">Your turn · draw</p>
-                <h2>Draw a card</h2>
+                <p className="eyebrow">Your turn</p>
+                <h2>Draw, drop or show</h2>
                 <p className="console-copy">
-                  Then discard one. Call before you draw if you believe your hand is strictly
-                  lowest.
+                  Draw one then discard one, or drop cards without drawing. Show when your total is
+                  10 or less.
                 </p>
-                <button
-                  type="button"
-                  className="button button-brass call-button"
-                  onClick={onCall}
-                  data-testid="call-least-count"
-                >
-                  Call Least Count
-                </button>
-                <span className="console-note">Only available before you draw.</span>
+                <div className="action-row">
+                  {hand?.canDropOpen && openRank ? (
+                    <button
+                      type="button"
+                      className="button button-ghost button-small"
+                      onClick={onDropOpen}
+                      data-testid="drop-open"
+                    >
+                      Drop all {openRank}s
+                    </button>
+                  ) : null}
+                  {(hand?.droppableRanks ?? []).map((rank) => (
+                    <button
+                      key={rank}
+                      type="button"
+                      className="button button-ghost button-small"
+                      onClick={() => onDropSet(rank)}
+                      data-testid={`drop-set-${rank}`}
+                    >
+                      Drop {rank}s
+                    </button>
+                  ))}
+                  {hand?.canShow ? (
+                    <button
+                      type="button"
+                      className="button button-brass button-small"
+                      onClick={onShow}
+                      data-testid="show-hand"
+                    >
+                      Show {handTotal}
+                    </button>
+                  ) : null}
+                </div>
+                <span className="console-note">
+                  Open card: {topLabel}
+                  {openRank ? ` · you hold ${hand?.canDropOpen ? "a match" : "no match"}` : ""}
+                </span>
               </>
-            ) : isMyTurn && snapshot.turnStage === "discard" ? (
+            ) : mustDiscard ? (
               <>
-                <p className="eyebrow">Your turn · discard</p>
+                <p className="eyebrow">Your turn</p>
                 <h2>Discard one card</h2>
                 <p className="console-copy">
-                  Pick a card from your hand below. The server will return you to five cards.
+                  Pick a card from your hand below. Tap it once to send the discard.
                 </p>
-                <span className="console-note">A call is no longer available this turn.</span>
+                <span className="console-note">
+                  {handTotal > 10
+                    ? `${handTotal - 10} points above the show limit`
+                    : "You can show after this turn."}
+                </span>
               </>
             ) : (
               <>
@@ -196,7 +245,7 @@ export function TableView({
                     ? "A bot is covering this seat."
                     : turnPlayer?.connected === false
                       ? "This seat is away; a bot will take over if they do not return."
-                      : `${turnPlayer?.name ?? "They"} ${snapshot.turnStage === "draw" ? "is drawing" : "is discarding"}.`}
+                      : `${turnPlayer?.name ?? "They"} ${stage === "discard" ? "is discarding" : "is taking a turn"}.`}
                 </p>
               </>
             )}
@@ -204,14 +253,14 @@ export function TableView({
 
           <button
             type="button"
-            className={`pile pile-discard ${canDraw ? "pile-live" : ""}`}
-            onClick={() => onDraw("discard")}
-            disabled={!canDraw || snapshot.discardCount === 0}
-            data-testid="draw-discard"
+            className={`pile pile-discard ${canAct ? "pile-live" : ""}`}
+            onClick={() => onDraw("open")}
+            disabled={!canAct || !snapshot.topDiscard}
+            data-testid="draw-open"
             aria-label={
               snapshot.topDiscard
-                ? `Take ${topLabel} from the discard pile. ${snapshot.discardCount} cards in the pile.`
-                : "The discard pile is empty."
+                ? `Take ${topLabel} from the open card. ${snapshot.discardCount} cards in the pile.`
+                : "There is no open card."
             }
           >
             <span className="discard-card" aria-hidden="true">
@@ -222,7 +271,7 @@ export function TableView({
               )}
             </span>
             <span className="pile-caption">
-              <strong>Discard</strong>
+              <strong>Open card</strong>
               <span>{snapshot.topDiscard ? topLabel : "empty"}</span>
             </span>
           </button>
@@ -249,7 +298,7 @@ export function TableView({
           <div className="own-identity">
             <Avatar name={me?.name ?? "You"} seat={me?.seat ?? 0} />
             <div>
-              <span className="eyebrow">Your hand</span>
+              <span className="eyebrow">Your hand · {cards.length} cards</span>
               <strong>
                 {me?.name ?? "You"}
                 {me?.host ? " · host" : ""}
@@ -272,7 +321,7 @@ export function TableView({
         <div className={`hand ${mustDiscard ? "hand-active" : ""}`} data-testid="hand">
           {cards.length === 0 ? (
             <div className="hand-skeleton" aria-label="Waiting for your cards">
-              {Array.from({ length: 5 }).map((_, index) => (
+              {Array.from({ length: 13 }).map((_, index) => (
                 <CardBack key={index} size="small" />
               ))}
             </div>
@@ -281,6 +330,7 @@ export function TableView({
               <PlayingCard
                 key={id}
                 id={id}
+                size="small"
                 onClick={mustDiscard && connected ? () => onDiscard(id) : undefined}
                 disabled={!mustDiscard || !connected}
                 highlight={mustDiscard && hand?.drawnCardId === id}
@@ -295,8 +345,8 @@ export function TableView({
             ? "Reconnecting to the table…"
             : mustDiscard
               ? "Tap or press a card to discard it."
-              : isMyTurn
-                ? `Draw from the deck, or take ${topLabel} from the discard pile.`
+              : canAct
+                ? `Draw from the closed deck, take ${topLabel}, drop cards, or show.`
                 : snapshot.phase === "playing"
                   ? `Waiting for ${turnPlayer?.name ?? "the next player"} to finish their turn.`
                   : "The next round will begin automatically."}

@@ -10,6 +10,8 @@ export {
   cloneState,
   createMatch,
   nextActiveSeat,
+  openCard,
+  openRank,
   playerAtSeat,
   playerById,
   replay,

@@ -4,8 +4,14 @@ export type Suit = (typeof SUITS)[number];
 export const RANKS = ["A", "2", "3", "4", "5", "6", "7", "8", "9", "10", "J", "Q", "K"] as const;
 export type Rank = (typeof RANKS)[number];
 
-export const JOKER_POINTS = 20;
-export const HAND_SIZE = 5;
+/** Jokers are worth nothing and have no wild power. */
+export const JOKER_POINTS = 0;
+/** Every player starts a round with thirteen cards. */
+export const HAND_SIZE = 13;
+/** Only a hand at or below this total may show. */
+export const SHOW_MAX_TOTAL = 10;
+/** Two standard decks plus two printed jokers. */
+export const DECK_SIZE = 106;
 
 export interface CardDefinition {
   readonly id: string;
@@ -45,7 +51,7 @@ function buildCards(): CardDefinition[] {
       }
     }
   }
-  for (let i = 0; i < 4; i++) {
+  for (let i = 0; i < 2; i++) {
     cards.push({
       id: `joker-${i}`,
       deck: -1,
@@ -64,7 +70,7 @@ export const CARD_BY_ID: ReadonlyMap<string, CardDefinition> = new Map(
 );
 export const ALL_CARD_IDS: readonly string[] = Object.freeze(CARDS.map((card) => card.id));
 
-const CARD_ID_PATTERN = /^(?:d[01]-[SHDC]-(?:A|[2-9]|10|[JQK])|joker-[0-3])$/;
+const CARD_ID_PATTERN = /^(?:d[01]-[SHDC]-(?:A|[2-9]|10|[JQK])|joker-[01])$/;
 
 export function isCardId(value: unknown): value is string {
   return typeof value === "string" && CARD_ID_PATTERN.test(value);
@@ -80,12 +86,44 @@ export function cardPoints(id: string): number {
   return getCard(id).points;
 }
 
+export function cardRank(id: string): Rank | null {
+  return getCard(id).rank;
+}
+
+export function isJoker(id: string): boolean {
+  return getCard(id).joker;
+}
+
 export function handTotal(cards: readonly string[]): number {
   return cards.reduce((sum, id) => sum + cardPoints(id), 0);
 }
 
 export function buildDeck(): string[] {
   return [...ALL_CARD_IDS];
+}
+
+/** All cards in a hand that share a rank. Jokers never match a rank. */
+export function cardsOfRank(cards: readonly string[], rank: Rank): string[] {
+  return cards.filter((id) => cardRank(id) === rank);
+}
+
+export function rankGroups(cards: readonly string[]): Map<Rank, string[]> {
+  const groups = new Map<Rank, string[]>();
+  for (const id of cards) {
+    const rank = cardRank(id);
+    if (rank === null) continue;
+    const group = groups.get(rank);
+    if (group) group.push(id);
+    else groups.set(rank, [id]);
+  }
+  return groups;
+}
+
+/** Ranks held at least `minimum` times. */
+export function droppableRanks(cards: readonly string[], minimum = 3): Rank[] {
+  return [...rankGroups(cards).entries()]
+    .filter(([, group]) => group.length >= minimum)
+    .map(([rank]) => rank);
 }
 
 export function cardSuitSymbol(id: string): string {
@@ -106,7 +144,7 @@ export function cardLabel(id: string): string {
 
 export function cardAriaLabel(id: string): string {
   const card = getCard(id);
-  if (card.joker) return `Joker ${Number(id.slice("joker-".length)) + 1}, 20 points`;
+  if (card.joker) return `Joker ${Number(id.slice("joker-".length)) + 1}, 0 points`;
   const suitNames: Record<Suit, string> = {
     S: "spades",
     H: "hearts",

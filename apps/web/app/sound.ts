@@ -1,6 +1,6 @@
 "use client";
 
-export type SoundName = "turn" | "draw" | "discard" | "call" | "round" | "win" | "error";
+export type SoundName = "turn" | "draw" | "show" | "round" | "win" | "error";
 
 interface Tone {
   frequency: number;
@@ -16,8 +16,7 @@ const RECIPES: Record<SoundName, Tone[]> = {
     { frequency: 783.99, duration: 0.22, type: "sine", gain: 0.045, slideTo: 880 },
   ],
   draw: [{ frequency: 320, duration: 0.08, type: "triangle", gain: 0.03, slideTo: 420 }],
-  discard: [{ frequency: 210, duration: 0.09, type: "triangle", gain: 0.035, slideTo: 160 }],
-  call: [
+  show: [
     { frequency: 440, duration: 0.18, type: "sine", gain: 0.05 },
     { frequency: 660, duration: 0.26, type: "sine", gain: 0.05, slideTo: 880 },
   ],

@@ -45,8 +45,7 @@ export default defineConfig({
         BOT_MOVE_DELAY_MS: "100",
         RECONNECT_SECONDS: "30",
         ROUND_INTERMISSION_MS: "15000",
-        ELIMINATION_THRESHOLD: "100",
-        TURN_LIMIT_PER_PLAYER: "12",
+        TURN_LIMIT_PER_PLAYER: "1",
       },
     },
     {

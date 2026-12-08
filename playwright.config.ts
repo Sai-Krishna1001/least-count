@@ -12,7 +12,7 @@ export default defineConfig({
   retries: process.env.CI ? 1 : 0,
   workers: 1,
   reporter: process.env.CI ? [["github"], ["html", { open: "never" }]] : [["list"]],
-  timeout: 60_000,
+  timeout: 90_000,
   expect: { timeout: 15_000 },
   use: {
     baseURL: WEB_URL,
@@ -29,7 +29,7 @@ export default defineConfig({
     {
       name: "mobile",
       testMatch: "**/mobile.spec.ts",
-      use: { ...devices["Pixel 7"] },
+      use: { ...devices["Pixel 7 landscape"] },
     },
   ],
   webServer: [
@@ -38,7 +38,7 @@ export default defineConfig({
       cwd: "./apps/server",
       url: `${SERVER_URL}/health`,
       reuseExistingServer: false,
-      timeout: 60_000,
+      timeout: 90_000,
       env: {
         PORT: String(SERVER_PORT),
         WEB_ORIGIN: WEB_URL,
@@ -46,9 +46,8 @@ export default defineConfig({
         BOT_TAKEOVER_MS: "30000",
         BOT_MOVE_DELAY_MS: "100",
         RECONNECT_SECONDS: "30",
-        ROUND_INTERMISSION_MS: "4000",
-        ELIMINATION_THRESHOLD: "1",
-        TURN_LIMIT_PER_PLAYER: "12",
+        ROUND_INTERMISSION_MS: "1500",
+        TURN_LIMIT_PER_PLAYER: "2",
       },
     },
     {
