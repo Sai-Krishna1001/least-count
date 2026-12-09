@@ -6,7 +6,6 @@ export {
   activePlayers,
   autoTurn,
   beginNextRound,
-  chooseDiscard,
   cloneState,
   createMatch,
   nextActiveSeat,

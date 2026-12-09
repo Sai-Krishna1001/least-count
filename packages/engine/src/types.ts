@@ -1,8 +1,6 @@
-import type { Rank } from "./cards.js";
-
 export type Phase = "playing" | "round_end" | "match_end";
-/** `act` is the start of a turn; `discard` is after a draw or open-card take. */
-export type TurnStage = "act" | "discard";
+/** `drop` is the start of a turn; `pick` is after a one- or two-card drop. */
+export type TurnStage = "drop" | "pick";
 export type DrawSource = "deck" | "open";
 export type RoundEndReason = "show" | "turn_limit";
 
@@ -19,7 +17,7 @@ export interface GameOptions {
 }
 
 export interface GameConfig {
-  readonly rulesVersion: 2;
+  readonly rulesVersion: 3;
   readonly handSize: number;
   readonly targetScore: number;
   readonly turnLimitPerPlayer: number;
@@ -60,11 +58,12 @@ export interface GameState {
   turnLimit: number;
   drawPile: string[];
   discardPile: string[];
+  /** Cards dropped this turn that will join the discard pile once the player picks. */
+  pendingDrop: string[];
   /** Public by rule: the deal places one joker on top of the closed deck. */
   jokerOnTop: boolean;
   /** Server-only. Never serialise this object directly to clients. */
   hands: Record<string, string[]>;
-  drewFrom: DrawSource | null;
   showerId: string | null;
   roundResult: RoundResult | null;
   winnerId: string | null;
@@ -73,10 +72,8 @@ export interface GameState {
 }
 
 export type GameAction =
-  | { type: "draw"; playerId: string; source: DrawSource }
-  | { type: "discard"; playerId: string; cardId: string }
-  | { type: "drop_open"; playerId: string }
-  | { type: "drop_set"; playerId: string; rank: Rank }
+  | { type: "drop"; playerId: string; cardIds: string[] }
+  | { type: "pick"; playerId: string; source: DrawSource }
   | { type: "show"; playerId: string };
 
 export type ReplayStep = GameAction | { type: "next_round" } | { type: "auto"; playerId: string };
@@ -91,10 +88,14 @@ export type GameEvent =
       jokerOnTop: boolean;
     }
   | { type: "turn_started"; playerId: string }
-  | { type: "drew"; playerId: string; source: DrawSource; cardId: string | null }
-  | { type: "discarded"; playerId: string; cardId: string }
-  | { type: "dropped_open"; playerId: string; rank: Rank; cardIds: string[] }
-  | { type: "dropped_set"; playerId: string; rank: Rank; cardIds: string[] }
+  | { type: "dropped"; playerId: string; cardIds: string[]; pickRequired: boolean }
+  | {
+      type: "picked";
+      playerId: string;
+      source: DrawSource;
+      cardId: string | null;
+      committedCardIds: string[];
+    }
   | { type: "shown"; playerId: string; total: number; valid: boolean }
   | {
       type: "round_ended";
@@ -115,8 +116,7 @@ export type RuleErrorCode =
   | "DRAW_PILE_EMPTY"
   | "OPEN_CARD_EMPTY"
   | "CARD_NOT_IN_HAND"
-  | "NO_MATCHING_CARDS"
-  | "SET_TOO_SMALL"
+  | "INVALID_DROP"
   | "SHOW_TOO_HIGH"
   | "NO_ACTIVE_PLAYERS"
   | "INVALID_ACTION"

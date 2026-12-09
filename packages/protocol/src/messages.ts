@@ -41,23 +41,14 @@ export const StartMessageSchema = z.object({
 
 export type StartMessage = z.infer<typeof StartMessageSchema>;
 
-export const DrawActionSchema = z.object({
-  type: z.literal("draw"),
+export const DropActionSchema = z.object({
+  type: z.literal("drop"),
+  cardIds: z.array(z.string().min(1)).min(1).max(8),
+});
+
+export const PickActionSchema = z.object({
+  type: z.literal("pick"),
   source: z.enum(["deck", "open"]),
-});
-
-export const DiscardActionSchema = z.object({
-  type: z.literal("discard"),
-  cardId: z.string().min(1),
-});
-
-export const DropOpenActionSchema = z.object({
-  type: z.literal("drop_open"),
-});
-
-export const DropSetActionSchema = z.object({
-  type: z.literal("drop_set"),
-  rank: z.enum(["A", "2", "3", "4", "5", "6", "7", "8", "9", "10", "J", "Q", "K"]),
 });
 
 export const ShowActionSchema = z.object({
@@ -65,10 +56,8 @@ export const ShowActionSchema = z.object({
 });
 
 export const ActionMessageSchema = z.discriminatedUnion("type", [
-  DrawActionSchema,
-  DiscardActionSchema,
-  DropOpenActionSchema,
-  DropSetActionSchema,
+  DropActionSchema,
+  PickActionSchema,
   ShowActionSchema,
 ]);
 
@@ -77,11 +66,12 @@ export type ActionMessage = z.infer<typeof ActionMessageSchema>;
 export interface HandMessage {
   cards: string[];
   total: number;
-  drawnCardId: string | null;
-  /** Ranks held at least three times, so the UI can offer a set drop. */
-  droppableRanks: string[];
-  /** True when the open card's rank is held and can be dropped. */
-  canDropOpen: boolean;
+  /** The card this player just picked up, for a brief highlight. */
+  pickedCardId: string | null;
+  /** Cards this player dropped this turn; they commit when the pick is made. */
+  pendingDrop: string[];
+  /** True while the player must pick a card to finish the turn. */
+  mustPick: boolean;
   canShow: boolean;
 }
 
@@ -128,7 +118,7 @@ export interface PublicRoundResult {
 }
 
 export const ROOM_NAME = "least_count";
-export const STATE_VERSION = 2;
+export const STATE_VERSION = 3;
 
 export function parseJson<T>(value: string, fallback: T): T {
   if (!value) return fallback;

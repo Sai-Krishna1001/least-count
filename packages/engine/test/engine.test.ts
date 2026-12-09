@@ -67,7 +67,7 @@ describe("match setup", () => {
     expect(state.dealerSeat).toBe(0);
     expect(state.turnSeat).toBe(1);
     expect(turnPlayer(state)?.id).toBe("p2");
-    expect(state.turnStage).toBe("act");
+    expect(state.turnStage).toBe("drop");
   });
 
   it("rejects invalid player counts and duplicate ids", () => {
@@ -84,110 +84,122 @@ describe("match setup", () => {
 });
 
 describe("turn rules", () => {
-  it("requires drawing or taking the open card before discarding", () => {
+  it("requires a drop before picking up a card", () => {
     const state = twoPlayerMatch();
-    const card = state.hands.p2![0]!;
-    expect(() => applyAction(state, { type: "discard", playerId: "p2", cardId: card })).toThrow(
-      /draw or take the open card/i,
+    expect(() => applyAction(state, { type: "pick", playerId: "p2", source: "deck" })).toThrow(
+      /drop a card before picking/i,
     );
   });
 
   it("rejects acting out of turn", () => {
     const state = twoPlayerMatch();
-    expect(() => applyAction(state, { type: "draw", playerId: "p1", source: "deck" })).toThrow(
+    const card = state.hands.p1![0]!;
+    expect(() => applyAction(state, { type: "drop", playerId: "p1", cardIds: [card] })).toThrow(
       /not this player's turn/i,
     );
   });
 
-  it("rejects a second draw", () => {
-    const state = twoPlayerMatch();
-    const drawn = applyAction(state, { type: "draw", playerId: "p2", source: "deck" }).state;
-    expect(() => applyAction(drawn, { type: "draw", playerId: "p2", source: "deck" })).toThrow(
-      /before you draw/i,
-    );
-  });
-
-  it("draws the joker that was placed on top of the deck", () => {
-    const state = twoPlayerMatch();
-    const result = applyAction(state, { type: "draw", playerId: "p2", source: "deck" });
-    const drawn = result.events[0];
-    expect(drawn).toMatchObject({ type: "drew", source: "deck" });
-    expect((drawn as { cardId: string }).cardId).toMatch(/^joker-/);
-    expect(result.state.jokerOnTop).toBe(false);
-    expect(result.state.hands.p2).toHaveLength(14);
-  });
-
-  it("draws and discards, returning to thirteen and passing the turn", () => {
-    const state = twoPlayerMatch();
-    const firstHand = state.hands.p2![0]!;
-    const drawn = applyAction(state, { type: "draw", playerId: "p2", source: "deck" });
-    expect(drawn.state.hands.p2).toHaveLength(14);
-
-    const discarded = applyAction(drawn.state, {
-      type: "discard",
-      playerId: "p2",
-      cardId: firstHand,
-    });
-    expect(discarded.state.hands.p2).toHaveLength(13);
-    expect(discarded.state.discardPile.at(-1)).toBe(firstHand);
-    expect(discarded.state.turnSeat).toBe(0);
-    expect(discarded.events.some((event) => event.type === "turn_started")).toBe(true);
-  });
-
-  it("rejects discarding a card not in hand", () => {
+  it("rejects dropping a card that is not in hand", () => {
     const state = twoPlayerMatch();
     const notHeld = state.drawPile[0]!;
-    const drawn = applyAction(state, { type: "draw", playerId: "p2", source: "deck" }).state;
-    expect(() => applyAction(drawn, { type: "discard", playerId: "p2", cardId: notHeld })).toThrow(
+    expect(() => applyAction(state, { type: "drop", playerId: "p2", cardIds: [notHeld] })).toThrow(
       /not in your hand/,
     );
   });
 
-  it("takes the open card from the top of the discard pile", () => {
+  it("rejects duplicate cards and mixed-rank groups", () => {
     const state = twoPlayerMatch();
-    const top = state.discardPile.at(-1)!;
-    const result = applyAction(state, { type: "draw", playerId: "p2", source: "open" });
-    expect(result.state.hands.p2).toContain(top);
-    expect(result.events[0]).toMatchObject({ type: "drew", source: "open", cardId: top });
-    expect(result.state.turnStage).toBe("discard");
+    const card = state.hands.p2![0]!;
+    expect(() =>
+      applyAction(state, { type: "drop", playerId: "p2", cardIds: [card, card] }),
+    ).toThrow(/distinct/);
+
+    state.hands.p2 = ["d0-S-9", "d0-H-8", "d0-S-A"];
+    expect(() =>
+      applyAction(state, { type: "drop", playerId: "p2", cardIds: ["d0-S-9", "d0-H-8"] }),
+    ).toThrow(/single rank/i);
   });
 
-  it("drops every card matching the open card's rank without drawing", () => {
+  it("drops one card, then picks from the closed deck and passes the turn", () => {
     const state = twoPlayerMatch();
-    state.discardPile = ["d0-S-7"];
-    state.hands.p2 = ["d0-H-7", "d1-D-7", "d1-C-7", "d0-S-A", "d1-H-2"];
-    const result = applyAction(state, { type: "drop_open", playerId: "p2" });
-    expect(result.events[0]).toMatchObject({
-      type: "dropped_open",
+    const card = state.hands.p2![0]!;
+    const dropped = applyAction(state, { type: "drop", playerId: "p2", cardIds: [card] });
+    expect(dropped.events[0]).toMatchObject({
+      type: "dropped",
       playerId: "p2",
-      rank: "7",
+      cardIds: [card],
+      pickRequired: true,
     });
-    expect(result.state.hands.p2).toEqual(["d0-S-A", "d1-H-2"]);
+    expect(dropped.state.hands.p2).toHaveLength(12);
+    expect(dropped.state.pendingDrop).toEqual([card]);
+    expect(dropped.state.discardPile).not.toContain(card);
+    expect(dropped.state.turnStage).toBe("pick");
+
+    const picked = applyAction(dropped.state, { type: "pick", playerId: "p2", source: "deck" });
+    expect(picked.state.hands.p2).toHaveLength(13);
+    expect(picked.state.pendingDrop).toEqual([]);
+    expect(picked.state.discardPile.at(-1)).toBe(card);
+    expect(picked.state.turnStage).toBe("drop");
+    expect(picked.state.turnSeat).toBe(0);
+    expect(picked.events.some((event) => event.type === "turn_started")).toBe(true);
+  });
+
+  it("draws the joker that was placed on top of the deck when picking", () => {
+    const state = twoPlayerMatch();
+    const card = state.hands.p2![0]!;
+    const dropped = applyAction(state, { type: "drop", playerId: "p2", cardIds: [card] }).state;
+    const result = applyAction(dropped, { type: "pick", playerId: "p2", source: "deck" });
+    const picked = result.events[0];
+    expect(picked).toMatchObject({ type: "picked", source: "deck" });
+    expect((picked as { cardId: string }).cardId).toMatch(/^joker-/);
+    expect(result.state.jokerOnTop).toBe(false);
+  });
+
+  it("takes the previous open card and then commits the pending drop", () => {
+    const state = twoPlayerMatch();
+    state.discardPile = ["d0-S-2"];
+    state.hands.p2 = ["d0-S-9", "d0-H-9", "d0-S-A", "d1-H-3"];
+
+    const dropped = applyAction(state, {
+      type: "drop",
+      playerId: "p2",
+      cardIds: ["d0-S-9", "d0-H-9"],
+    });
+    expect(dropped.state.pendingDrop).toEqual(["d0-H-9", "d0-S-9"]);
+    expect(dropped.state.discardPile).toEqual(["d0-S-2"]);
+
+    const picked = applyAction(dropped.state, { type: "pick", playerId: "p2", source: "open" });
+    expect(picked.state.hands.p2).toEqual(["d0-S-A", "d1-H-3", "d0-S-2"]);
+    expect(picked.state.discardPile).toEqual(["d0-H-9", "d0-S-9"]);
+    expect(picked.state.pendingDrop).toEqual([]);
+    expect(picked.events[0]).toMatchObject({ type: "picked", source: "open", cardId: "d0-S-2" });
+  });
+
+  it("ends the turn without a pick when three or more of a rank are dropped", () => {
+    const state = twoPlayerMatch();
+    state.hands.p2 = ["d0-S-9", "d0-H-9", "d1-D-9", "d0-S-A"];
+    const result = applyAction(state, {
+      type: "drop",
+      playerId: "p2",
+      cardIds: ["d0-S-9", "d0-H-9", "d1-D-9"],
+    });
+    expect(result.events[0]).toMatchObject({ type: "dropped", pickRequired: false });
+    expect(result.state.hands.p2).toEqual(["d0-S-A"]);
+    expect(result.state.pendingDrop).toEqual([]);
+    expect(result.state.discardPile).toEqual(
+      expect.arrayContaining(["d0-S-9", "d0-H-9", "d1-D-9"]),
+    );
     expect(result.state.turnsTaken).toBe(1);
     expect(result.state.turnSeat).toBe(0);
   });
 
-  it("rejects dropping an open rank that is not held", () => {
+  it("rejects a second pick once the turn has moved on", () => {
     const state = twoPlayerMatch();
-    state.discardPile = ["d0-S-7"];
-    state.hands.p2 = ["d0-S-A", "d1-H-2"];
-    expect(() => applyAction(state, { type: "drop_open", playerId: "p2" })).toThrow(/hold no 7/i);
-  });
-
-  it("drops a set of three or more of a rank without drawing", () => {
-    const state = twoPlayerMatch();
-    state.hands.p2 = ["d0-S-9", "d0-H-9", "d1-D-9", "d0-S-A"];
-    const result = applyAction(state, { type: "drop_set", playerId: "p2", rank: "9" });
-    expect(result.events[0]).toMatchObject({ type: "dropped_set", rank: "9" });
-    expect(result.state.hands.p2).toEqual(["d0-S-A"]);
-    expect(result.state.turnsTaken).toBe(1);
-  });
-
-  it("rejects dropping a set smaller than three", () => {
-    const state = twoPlayerMatch();
-    state.hands.p2 = ["d0-S-9", "d0-H-9", "d0-S-A"];
-    expect(() => applyAction(state, { type: "drop_set", playerId: "p2", rank: "9" })).toThrow(
-      /at least three/i,
+    const card = state.hands.p2![0]!;
+    const dropped = applyAction(state, { type: "drop", playerId: "p2", cardIds: [card] }).state;
+    const picked = applyAction(dropped, { type: "pick", playerId: "p2", source: "deck" }).state;
+    expect(() => applyAction(picked, { type: "pick", playerId: "p1", source: "deck" })).toThrow(
+      /drop a card before picking/i,
     );
   });
 
@@ -200,8 +212,11 @@ describe("turn rules", () => {
 
   it("only permits a show at the start of the turn", () => {
     const state = setHands(twoPlayerMatch(), { p1: HIGH, p2: LOW });
-    const drawn = applyAction(state, { type: "draw", playerId: "p2", source: "deck" }).state;
-    expect(() => applyAction(drawn, { type: "show", playerId: "p2" })).toThrow(/before you draw/i);
+    const card = state.hands.p2![0]!;
+    const dropped = applyAction(state, { type: "drop", playerId: "p2", cardIds: [card] }).state;
+    expect(() => applyAction(dropped, { type: "show", playerId: "p2" })).toThrow(
+      /start of your turn/i,
+    );
   });
 });
 
@@ -251,9 +266,14 @@ describe("show scoring", () => {
       p1: LOW,
       p2: ["d0-S-K", "d0-H-K", "d0-D-K", "d1-S-5"],
     });
-    const first = applyAction(state, { type: "drop_set", playerId: "p2", rank: "K" }).state;
+    const first = applyAction(state, {
+      type: "drop",
+      playerId: "p2",
+      cardIds: ["d0-S-K", "d0-H-K", "d0-D-K"],
+    }).state;
     expect(first.phase).toBe("playing");
-    const second = applyAction(first, { type: "drop_set", playerId: "p1", rank: "A" });
+    const second = applyAction(first, { type: "drop", playerId: "p1", cardIds: LOW });
+    expect(second.state.phase).toBe("round_end");
     expect(second.state.phase).toBe("round_end");
     const round = second.state.roundResult!;
     expect(round.reason).toBe("turn_limit");
@@ -299,7 +319,7 @@ describe("elimination and match end", () => {
     expect(next.state.round).toBe(2);
     expect(next.state.dealerSeat).toBe(1);
     expect(next.state.turnSeat).toBe(0);
-    expect(next.state.turnStage).toBe("act");
+    expect(next.state.turnStage).toBe("drop");
     expect(Object.values(next.state.hands).every((hand) => hand.length === 13)).toBe(true);
   });
 
@@ -313,11 +333,9 @@ describe("automatic turns", () => {
     const state = twoPlayerMatch();
     const result = autoTurn(state, "p2");
     expect(result.state.actionCount).toBeGreaterThan(0);
-    expect(
-      result.state.turnSeat !== 1 ||
-        result.state.phase !== "playing" ||
-        result.state.turnStage === "discard",
-    ).toBe(true);
+    expect(result.state.turnSeat !== 1 || result.state.phase !== "playing").toBe(true);
+    expect(result.state.pendingDrop).toEqual([]);
+    expect(result.state.turnStage).toBe("drop");
   });
 
   it("shows when the hand is already at or below ten", () => {
@@ -327,14 +345,19 @@ describe("automatic turns", () => {
     expect(result.state.roundResult?.reason).toBe("show");
   });
 
-  it("drops a set before drawing", () => {
+  it("drops a set of three before picking", () => {
     const state = twoPlayerMatch();
     state.hands.p2 = ["d0-S-9", "d0-H-9", "d1-D-9", "d0-S-K", "d1-H-Q"];
     const result = autoTurn(state, "p2");
-    expect(result.events[0]).toMatchObject({ type: "dropped_set", rank: "9" });
+    expect(result.events[0]).toMatchObject({
+      type: "dropped",
+      cardIds: ["d0-H-9", "d0-S-9", "d1-D-9"],
+      pickRequired: false,
+    });
+    expect(result.state.turnSeat).toBe(0);
   });
 
-  it("takes the open card when it is cheaper than the worst card", () => {
+  it("picks the cheap open card after dropping", () => {
     const state = twoPlayerMatch();
     state.discardPile = ["d0-S-2"];
     state.hands.p2 = [
@@ -351,7 +374,8 @@ describe("automatic turns", () => {
       "d0-D-3",
     ];
     const result = autoTurn(state, "p2");
-    expect(result.events[0]).toMatchObject({ type: "drew", source: "open" });
+    expect(result.events[0]).toMatchObject({ type: "dropped", pickRequired: true });
+    expect(result.events[1]).toMatchObject({ type: "picked", source: "open", cardId: "d0-S-2" });
   });
 
   it("rejects auto play out of turn", () => {

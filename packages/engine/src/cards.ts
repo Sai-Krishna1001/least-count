@@ -126,6 +126,19 @@ export function droppableRanks(cards: readonly string[], minimum = 3): Rank[] {
     .map(([rank]) => rank);
 }
 
+/**
+ * A legal drop is one card of any kind, or a group of two or more cards that
+ * all share one rank (or are all jokers).
+ */
+export function isLegalDropSelection(selected: readonly string[]): boolean {
+  if (selected.length === 0) return false;
+  if (selected.length === 1) return true;
+  if (selected.every((id) => isJoker(id))) return true;
+  const rank = cardRank(selected[0]!);
+  if (rank === null) return false;
+  return selected.every((id) => cardRank(id) === rank);
+}
+
 export function cardSuitSymbol(id: string): string {
   const card = getCard(id);
   return card.suit ? SUIT_SYMBOLS[card.suit] : "★";

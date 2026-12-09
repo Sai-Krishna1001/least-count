@@ -28,7 +28,12 @@ function playerList(count: number, game: number): PlayerInit[] {
 }
 
 function assertCardConservation(state: GameState): void {
-  const all = [...Object.values(state.hands).flat(), ...state.drawPile, ...state.discardPile];
+  const all = [
+    ...Object.values(state.hands).flat(),
+    ...state.drawPile,
+    ...state.discardPile,
+    ...state.pendingDrop,
+  ];
   if (all.length !== 106) {
     throw new Error(`card count ${all.length} in round ${state.round}`);
   }
@@ -96,11 +101,18 @@ function assertState(state: GameState): void {
     }
     for (const player of active) {
       const hand = state.hands[player.id] ?? [];
-      if (hand.length > state.config.handSize + 1) {
+      if (hand.length > state.config.handSize) {
         throw new Error(`hand too large (${hand.length}) for ${player.id}`);
       }
-      if (player.id === current.id && state.turnStage === "discard" && hand.length < 2) {
-        throw new Error(`discard stage without a drawn card for ${player.id}`);
+      if (player.id === current.id && state.turnStage === "pick") {
+        if (state.pendingDrop.length < 1 || state.pendingDrop.length > 2) {
+          throw new Error(`pick stage without a one- or two-card drop for ${player.id}`);
+        }
+        if (hand.length !== state.config.handSize - state.pendingDrop.length) {
+          throw new Error(`pick-stage hand size mismatch for ${player.id}`);
+        }
+      } else if (player.id === current.id && state.pendingDrop.length !== 0) {
+        throw new Error(`pending drop outside the pick stage for ${player.id}`);
       }
     }
   }

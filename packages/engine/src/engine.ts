@@ -4,11 +4,10 @@ import {
   SHOW_MAX_TOTAL,
   cardPoints,
   cardRank,
-  cardsOfRank,
-  droppableRanks,
   getCard,
   handTotal,
   isCardId,
+  isLegalDropSelection,
   rankGroups,
   type Rank,
 } from "./cards.js";
@@ -53,6 +52,7 @@ export function cloneState(state: GameState): GameState {
     hands: Object.fromEntries(Object.entries(state.hands).map(([id, hand]) => [id, [...hand]])),
     drawPile: [...state.drawPile],
     discardPile: [...state.discardPile],
+    pendingDrop: [...state.pendingDrop],
     roundResult: state.roundResult ? cloneRoundResult(state.roundResult) : null,
   };
 }
@@ -112,7 +112,7 @@ function normaliseConfig(options: GameOptions): GameConfig {
   }
 
   return {
-    rulesVersion: 2,
+    rulesVersion: 3,
     handSize,
     targetScore,
     turnLimitPerPlayer,
@@ -183,15 +183,15 @@ function dealRound(state: GameState, round: number, dealerSeat: number): GameEve
   state.phase = "playing";
   state.dealerSeat = dealerSeat;
   state.turnSeat = nextActiveSeat(state, dealerSeat);
-  state.turnStage = "act";
+  state.turnStage = "drop";
   state.turnsTaken = 0;
   state.turnLimit = active.length * state.config.turnLimitPerPlayer;
   state.hands = hands;
   state.drawPile = deck;
   state.drawPile.push(topJoker);
   state.discardPile = [open];
+  state.pendingDrop = [];
   state.jokerOnTop = true;
-  state.drewFrom = null;
   state.showerId = null;
   state.roundResult = null;
   state.winnerId = null;
@@ -230,14 +230,14 @@ export function createMatch(
     phase: "playing",
     dealerSeat: 0,
     turnSeat: 0,
-    turnStage: "act",
+    turnStage: "drop",
     turnsTaken: 0,
     turnLimit: 0,
     drawPile: [],
     discardPile: [],
+    pendingDrop: [],
     jokerOnTop: false,
     hands: {},
-    drewFrom: null,
     showerId: null,
     roundResult: null,
     winnerId: null,
@@ -267,8 +267,14 @@ function requireTurn(state: GameState, playerId: string): PlayerState {
 }
 
 function requireStartOfTurn(state: GameState): void {
-  if (state.turnStage !== "act") {
-    throw new RuleError("WRONG_STAGE", "That action is only available before you draw");
+  if (state.turnStage !== "drop") {
+    throw new RuleError("WRONG_STAGE", "That action is only available at the start of your turn");
+  }
+}
+
+function requirePickStage(state: GameState): void {
+  if (state.turnStage !== "pick") {
+    throw new RuleError("WRONG_STAGE", "Drop a card before picking one up");
   }
 }
 
@@ -386,8 +392,8 @@ function endRound(
   };
   state.winnerId = winnerId;
   state.phase = winnerId ? "match_end" : "round_end";
-  state.turnStage = "act";
-  state.drewFrom = null;
+  state.turnStage = "drop";
+  state.pendingDrop = [];
 
   events.push({
     type: "round_ended",
@@ -413,6 +419,8 @@ function finishTurn(state: GameState, events: GameEvent[]): void {
     return;
   }
   state.turnSeat = nextActiveSeat(state, state.turnSeat);
+  state.turnStage = "drop";
+  state.pendingDrop = [];
   const next = turnPlayer(state);
   if (next) events.push({ type: "turn_started", playerId: next.id });
 }
@@ -431,11 +439,62 @@ function applyActionMutable(state: GameState, action: GameAction): GameEvent[] {
   const events: GameEvent[] = [];
 
   switch (action.type) {
-    case "draw": {
+    case "drop": {
       const player = requireTurn(state, action.playerId);
       requireStartOfTurn(state);
+      if (!Array.isArray(action.cardIds) || action.cardIds.length === 0) {
+        throw new RuleError("INVALID_DROP", "Drop at least one card");
+      }
+      if (new Set(action.cardIds).size !== action.cardIds.length) {
+        throw new RuleError("INVALID_DROP", "Each dropped card must be distinct");
+      }
+      const hand = state.hands[player.id];
+      if (!hand) throw new RuleError("INVALID_PLAYER", "Player has no hand");
+      for (const cardId of action.cardIds) {
+        if (!isCardId(cardId)) throw new RuleError("INVALID_ACTION", "Unknown card id");
+        if (!hand.includes(cardId)) {
+          throw new RuleError("CARD_NOT_IN_HAND", "That card is not in your hand");
+        }
+      }
+      if (!isLegalDropSelection(action.cardIds)) {
+        throw new RuleError(
+          "INVALID_DROP",
+          "A drop is one card, or a group that shares a single rank",
+        );
+      }
+
+      const cardIds = [...action.cardIds].sort();
+      removeCards(hand, cardIds);
+      state.actionCount++;
+
+      if (cardIds.length >= 3) {
+        state.discardPile.push(...cardIds);
+        events.push({
+          type: "dropped",
+          playerId: player.id,
+          cardIds,
+          pickRequired: false,
+        });
+        finishTurn(state, events);
+        return events;
+      }
+
+      state.pendingDrop = cardIds;
+      state.turnStage = "pick";
+      events.push({
+        type: "dropped",
+        playerId: player.id,
+        cardIds,
+        pickRequired: true,
+      });
+      return events;
+    }
+
+    case "pick": {
+      const player = requireTurn(state, action.playerId);
+      requirePickStage(state);
       if (action.source !== "deck" && action.source !== "open") {
-        throw new RuleError("INVALID_ACTION", "Unknown draw source");
+        throw new RuleError("INVALID_ACTION", "Unknown pick source");
       }
 
       let cardId: string;
@@ -454,81 +513,17 @@ function applyActionMutable(state: GameState, action: GameAction): GameEvent[] {
 
       if (!state.hands[player.id]) state.hands[player.id] = [];
       state.hands[player.id]!.push(cardId);
-      state.drewFrom = action.source;
-      state.turnStage = "discard";
+      const committedCardIds = [...state.pendingDrop];
+      state.discardPile.push(...committedCardIds);
+      state.pendingDrop = [];
+      state.turnStage = "drop";
       state.actionCount++;
       events.push({
-        type: "drew",
+        type: "picked",
         playerId: player.id,
         source: action.source,
         cardId,
-      });
-      return events;
-    }
-
-    case "discard": {
-      const player = requireTurn(state, action.playerId);
-      if (state.turnStage !== "discard") {
-        throw new RuleError("WRONG_STAGE", "You must draw or take the open card before discarding");
-      }
-      if (!isCardId(action.cardId)) {
-        throw new RuleError("INVALID_ACTION", "Unknown card id");
-      }
-      const hand = state.hands[player.id];
-      if (!hand) throw new RuleError("INVALID_PLAYER", "Player has no hand");
-      const index = hand.indexOf(action.cardId);
-      if (index < 0) {
-        throw new RuleError("CARD_NOT_IN_HAND", "That card is not in your hand");
-      }
-      hand.splice(index, 1);
-      state.discardPile.push(action.cardId);
-      state.drewFrom = null;
-      state.turnStage = "act";
-      state.actionCount++;
-      events.push({ type: "discarded", playerId: player.id, cardId: action.cardId });
-      finishTurn(state, events);
-      return events;
-    }
-
-    case "drop_open": {
-      const player = requireTurn(state, action.playerId);
-      requireStartOfTurn(state);
-      const rank = openRank(state);
-      if (!rank) {
-        throw new RuleError("NO_MATCHING_CARDS", "The open card has no rank to match");
-      }
-      const hand = state.hands[player.id] ?? [];
-      const matches = [...cardsOfRank(hand, rank)].sort();
-      if (matches.length === 0) {
-        throw new RuleError("NO_MATCHING_CARDS", `You hold no ${rank}s to drop`);
-      }
-      removeCards(hand, matches);
-      state.discardPile.push(...matches);
-      state.actionCount++;
-      events.push({ type: "dropped_open", playerId: player.id, rank, cardIds: matches });
-      finishTurn(state, events);
-      return events;
-    }
-
-    case "drop_set": {
-      const player = requireTurn(state, action.playerId);
-      requireStartOfTurn(state);
-      const hand = state.hands[player.id] ?? [];
-      if (!droppableRanks(hand, 3).includes(action.rank)) {
-        throw new RuleError(
-          "SET_TOO_SMALL",
-          `You need at least three ${action.rank}s to drop that set`,
-        );
-      }
-      const matches = [...cardsOfRank(hand, action.rank)].sort();
-      removeCards(hand, matches);
-      state.discardPile.push(...matches);
-      state.actionCount++;
-      events.push({
-        type: "dropped_set",
-        playerId: player.id,
-        rank: action.rank,
-        cardIds: matches,
+        committedCardIds,
       });
       finishTurn(state, events);
       return events;
@@ -562,8 +557,9 @@ export function applyAction(state: GameState, action: GameAction): EngineResult 
   return { state: next, events };
 }
 
-export function chooseDiscard(cards: readonly string[]): string {
-  if (cards.length === 0) throw new RuleError("CARD_NOT_IN_HAND", "No cards to discard");
+/** Pick the card in hand worth the most points; ties use card order for determinism. */
+function mostValuableCard(cards: readonly string[]): string {
+  if (cards.length === 0) throw new RuleError("CARD_NOT_IN_HAND", "No cards to choose from");
   let best = cards[0]!;
   for (const id of cards) {
     const points = cardPoints(id);
@@ -575,80 +571,75 @@ export function chooseDiscard(cards: readonly string[]): string {
   return best;
 }
 
-interface DropCandidate {
-  action: GameAction;
-  points: number;
-  count: number;
+/**
+ * Choose a legal drop. A set of three or more ends the turn and is always
+ * taken first; otherwise a pair is dropped to shrink the hand after the pick,
+ * and finally the single most valuable card.
+ */
+function chooseDrop(hand: readonly string[]): string[] | null {
+  if (hand.length === 0) return null;
+  const groups = [...rankGroups(hand).values()];
+  const jokers = hand.filter((id) => cardRank(id) === null);
+
+  const bigSets = groups.filter((group) => group.length >= 3);
+  if (bigSets.length > 0) {
+    bigSets.sort((a, b) => handTotal(b) - handTotal(a) || b.length - a.length);
+    return [...bigSets[0]!].sort();
+  }
+
+  const pairs = groups.filter((group) => group.length >= 2);
+  if (pairs.length === 0 && jokers.length >= 2) {
+    return [...jokers].sort();
+  }
+  if (pairs.length > 0) {
+    pairs.sort((a, b) => handTotal(b) - handTotal(a) || b.length - a.length);
+    return [...pairs[0]!].sort();
+  }
+
+  return [mostValuableCard(hand)];
 }
 
-/** Pick the drop that removes the most points; ties remove more cards, then set order. */
-function chooseDrop(
-  state: GameState,
-  playerId: string,
-  hand: readonly string[],
-): GameAction | null {
-  const candidates: DropCandidate[] = [];
-  const open = openRank(state);
-  if (open) {
-    const matching = cardsOfRank(hand, open);
-    if (matching.length > 0) {
-      candidates.push({
-        action: { type: "drop_open", playerId },
-        points: handTotal(matching),
-        count: matching.length,
-      });
-    }
-  }
-  for (const [rank, group] of rankGroups(hand)) {
-    if (group.length < 3) continue;
-    candidates.push({
-      action: { type: "drop_set", playerId, rank },
-      points: handTotal(group),
-      count: group.length,
-    });
-  }
-  if (candidates.length === 0) return null;
-  candidates.sort((a, b) => b.points - a.points || b.count - a.count);
-  return candidates[0]!.action;
+/** Prefer a cheap open card; otherwise draw, reshuffling the discard pile if needed. */
+function choosePickSource(state: GameState): DrawSource {
+  const open = openCard(state);
+  if (!open) return "deck";
+  const deckAvailable = state.drawPile.length > 0 || state.discardPile.length > 1;
+  if (!deckAvailable) return "open";
+  return cardPoints(open) <= 4 ? "open" : "deck";
 }
 
 /**
  * Deterministic automatic turn used by the 45s timeout and bot takeover.
- * Performs a complete turn atomically: show, drop, or draw/take and discard.
+ * Performs a complete turn atomically: show, or drop and (when required) pick.
  */
 export function autoTurn(state: GameState, playerId: string): EngineResult {
   const next = cloneState(state);
-  const player = requireTurn(next, playerId);
+  requireTurn(next, playerId);
   const events: GameEvent[] = [];
 
-  if (next.turnStage === "discard") {
-    const cardId = chooseDiscard(next.hands[player.id] ?? []);
-    events.push(...applyActionMutable(next, { type: "discard", playerId, cardId }));
+  if (next.turnStage === "pick") {
+    const source = choosePickSource(next);
+    events.push(...applyActionMutable(next, { type: "pick", playerId, source }));
     return { state: next, events };
   }
 
-  const hand = next.hands[player.id] ?? [];
+  const hand = next.hands[playerId] ?? [];
   if (handTotal(hand) <= SHOW_MAX_TOTAL) {
     events.push(...applyActionMutable(next, { type: "show", playerId }));
     return { state: next, events };
   }
 
-  const drop = chooseDrop(next, playerId, hand);
-  if (drop) {
-    events.push(...applyActionMutable(next, drop));
+  const drop = chooseDrop(hand);
+  if (!drop) {
+    events.push(...applyActionMutable(next, { type: "show", playerId }));
     return { state: next, events };
   }
+  events.push(...applyActionMutable(next, { type: "drop", playerId, cardIds: drop }));
 
-  const worst = chooseDiscard(hand);
-  const open = openCard(next);
-  let source: DrawSource = open !== null && cardPoints(open) < cardPoints(worst) ? "open" : "deck";
-  if (source === "deck" && next.drawPile.length === 0 && next.discardPile.length <= 1) {
-    source = "open";
+  if (next.pendingDrop.length > 0 && next.phase === "playing") {
+    const source = choosePickSource(next);
+    events.push(...applyActionMutable(next, { type: "pick", playerId, source }));
   }
-
-  events.push(...applyActionMutable(next, { type: "draw", playerId, source }));
-  const discardId = chooseDiscard(next.hands[player.id] ?? []);
-  events.push(...applyActionMutable(next, { type: "discard", playerId, cardId: discardId }));
   return { state: next, events };
 }
 

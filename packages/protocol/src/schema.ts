@@ -51,6 +51,7 @@ export const LeastCountState = schema(
     drawCount: t.uint16(),
     discardCount: t.uint16(),
     topDiscard: t.string(),
+    pendingDrop: t.array("string"),
     targetScore: t.uint16(),
     jokerOnTop: t.boolean(),
     shownBy: t.string(),

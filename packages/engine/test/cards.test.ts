@@ -13,6 +13,7 @@ import {
   getCard,
   handTotal,
   isCardId,
+  isLegalDropSelection,
   rankGroups,
 } from "../src/index.js";
 
@@ -25,7 +26,7 @@ describe("cards", () => {
     expect(new Set(buildDeck()).size).toBe(106);
   });
 
-  it("uses the frozen rules v2 constants", () => {
+  it("uses the frozen rules v3 constants", () => {
     expect(HAND_SIZE).toBe(13);
     expect(SHOW_MAX_TOTAL).toBe(10);
   });
@@ -54,6 +55,17 @@ describe("cards", () => {
     expect(rankGroups(hand).get("7")).toHaveLength(4);
     expect(droppableRanks(hand)).toEqual(["7"]);
     expect(droppableRanks(["d0-S-7", "d0-H-7"])).toEqual([]);
+  });
+
+  it("accepts only single cards, same-rank groups and all-joker groups as drops", () => {
+    expect(isLegalDropSelection(["d0-S-9"])).toBe(true);
+    expect(isLegalDropSelection(["joker-0"])).toBe(true);
+    expect(isLegalDropSelection(["d0-S-9", "d0-H-9"])).toBe(true);
+    expect(isLegalDropSelection(["d0-S-9", "d1-D-9", "d0-C-9"])).toBe(true);
+    expect(isLegalDropSelection(["joker-0", "joker-1"])).toBe(true);
+    expect(isLegalDropSelection(["d0-S-9", "d0-H-8"])).toBe(false);
+    expect(isLegalDropSelection(["d0-S-9", "joker-0"])).toBe(false);
+    expect(isLegalDropSelection([])).toBe(false);
   });
 
   it("recognises only valid card ids", () => {
