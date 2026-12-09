@@ -1,6 +1,7 @@
 "use client";
 
-import { cardLabel, cardPoints, cardRank } from "@least-count/engine";
+import { useEffect, useState } from "react";
+import { cardLabel, cardPoints, cardRank, isLegalDropSelection } from "@least-count/engine";
 import type { HandMessage } from "@least-count/protocol";
 import { CardBack, PlayingCard } from "./card";
 import { Avatar, Badge, formatCountdown } from "./ui";
@@ -13,15 +14,13 @@ export interface TableViewProps {
   status: ConnectionStatus;
   notices: Notice[];
   serverNow: number;
-  onDraw: (source: "deck" | "open") => void;
-  onDiscard: (cardId: string) => void;
-  onDropOpen: () => void;
-  onDropSet: (rank: string) => void;
+  onDrop: (cardIds: string[]) => void;
+  onPick: (source: "deck" | "open") => void;
   onShow: () => void;
 }
 
 function stageLabel(turnStage: string): string {
-  return turnStage === "discard" ? "To discard" : "To act";
+  return turnStage === "pick" ? "To pick" : "To drop";
 }
 
 function OpponentSeat({
@@ -74,10 +73,8 @@ export function TableView({
   status,
   notices,
   serverNow,
-  onDraw,
-  onDiscard,
-  onDropOpen,
-  onDropSet,
+  onDrop,
+  onPick,
   onShow,
 }: TableViewProps) {
   const me = snapshot.players.find((player) => player.id === playerId);
@@ -87,8 +84,9 @@ export function TableView({
   const isMyTurn =
     connected && snapshot.phase === "playing" && me !== undefined && snapshot.turnSeat === me.seat;
   const stage = snapshot.turnStage;
-  const canAct = isMyTurn && stage === "act";
-  const mustDiscard = isMyTurn && stage === "discard";
+  const canDrop = isMyTurn && stage === "drop";
+  const mustPick = isMyTurn && stage === "pick";
+  const pendingDrop = hand?.pendingDrop ?? [];
   const remaining = Math.max(0, snapshot.turnDeadline - serverNow);
   const clockTotal = snapshot.phase === "playing" ? 45_000 : 8_000;
   const clockPercent = Math.max(0, Math.min(100, (remaining / clockTotal) * 100));
@@ -102,9 +100,29 @@ export function TableView({
       )
     : [];
   const handTotal = hand?.total ?? 0;
-  const openRank = snapshot.topDiscard ? cardRank(snapshot.topDiscard) : null;
   const topLabel = snapshot.topDiscard ? cardLabel(snapshot.topDiscard) : "the open card";
   const lastNotices = notices.slice(-4).reverse();
+
+  const [selected, setSelected] = useState<string[]>([]);
+
+  // A new stage, a new turn, or a committed drop clears any lingering selection.
+  useEffect(() => {
+    setSelected([]);
+  }, [snapshot.round, snapshot.turnSeat, stage, playerId]);
+
+  const toggleCard = (id: string) => {
+    if (!canDrop) return;
+    setSelected((current) => {
+      if (current.includes(id)) return current.filter((held) => held !== id);
+      if (current.length === 0) return [id];
+      const anchorRank = cardRank(current[0]!);
+      return cardRank(id) === anchorRank ? [...current, id] : [id];
+    });
+  };
+
+  const selectionLegal = selected.length > 0 && isLegalDropSelection(selected);
+  const selectionEndsTurn = selectionLegal && selected.length >= 3;
+  const selectionPoints = selected.reduce((total, id) => total + cardPoints(id), 0);
 
   return (
     <div className="table-view">
@@ -151,11 +169,11 @@ export function TableView({
         <div className="table-center">
           <button
             type="button"
-            className={`pile pile-deck ${canAct ? "pile-live" : ""}`}
-            onClick={() => onDraw("deck")}
-            disabled={!canAct || snapshot.drawCount === 0}
+            className={`pile pile-deck ${mustPick ? "pile-live" : ""}`}
+            onClick={() => onPick("deck")}
+            disabled={!mustPick || snapshot.drawCount === 0}
             data-testid="draw-deck"
-            aria-label={`Draw from the closed deck. ${snapshot.drawCount} cards remain.`}
+            aria-label={`Pick from the closed deck. ${snapshot.drawCount} cards remain.`}
           >
             <span className="deck-stack" aria-hidden="true">
               <CardBack size="small" />
@@ -177,40 +195,35 @@ export function TableView({
                 <h2>{snapshot.phase === "match_end" ? "Match complete" : "Round complete"}</h2>
                 <p className="console-copy">{snapshot.status}</p>
               </>
-            ) : canAct ? (
+            ) : canDrop ? (
               <>
-                <p className="eyebrow">Your turn</p>
-                <h2>Draw, drop or show</h2>
+                <p className="eyebrow">Your turn · drop</p>
+                <h2>
+                  {selected.length === 0 ? "Choose cards to drop" : `${selected.length} selected`}
+                </h2>
                 <p className="console-copy">
-                  Draw one then discard one, or drop cards without drawing. Show when your total is
-                  10 or less.
+                  Drop one card, a same-rank pair, or a set of three or more. Three or more ends
+                  your turn; one or two means you pick afterwards.
                 </p>
                 <div className="action-row">
-                  {hand?.canDropOpen && openRank ? (
-                    <button
-                      type="button"
-                      className="button button-ghost button-small"
-                      onClick={onDropOpen}
-                      data-testid="drop-open"
-                    >
-                      Drop all {openRank}s
-                    </button>
-                  ) : null}
-                  {(hand?.droppableRanks ?? []).map((rank) => (
-                    <button
-                      key={rank}
-                      type="button"
-                      className="button button-ghost button-small"
-                      onClick={() => onDropSet(rank)}
-                      data-testid={`drop-set-${rank}`}
-                    >
-                      Drop {rank}s
-                    </button>
-                  ))}
+                  <button
+                    type="button"
+                    className="button button-brass button-small"
+                    onClick={() => {
+                      if (!selectionLegal) return;
+                      onDrop(selected);
+                      setSelected([]);
+                    }}
+                    disabled={!selectionLegal}
+                    data-testid="drop-selected"
+                  >
+                    Drop {selected.length || ""}
+                    {selected.length > 0 ? ` · ${selectionPoints} pts` : ""}
+                  </button>
                   {hand?.canShow ? (
                     <button
                       type="button"
-                      className="button button-brass button-small"
+                      className="button button-ghost button-small"
                       onClick={onShow}
                       data-testid="show-hand"
                     >
@@ -218,22 +231,30 @@ export function TableView({
                     </button>
                   ) : null}
                 </div>
-                <span className="console-note">
-                  Open card: {topLabel}
-                  {openRank ? ` · you hold ${hand?.canDropOpen ? "a match" : "no match"}` : ""}
+                <span className="console-note" data-testid="drop-note">
+                  {selected.length === 0
+                    ? `Tap cards below. Open card: ${topLabel}.`
+                    : selectionEndsTurn
+                      ? "Set drop: no pick required, the turn ends here."
+                      : selectionLegal
+                        ? "After this drop you must pick from the deck or take the open card."
+                        : "A group must share one rank (or be all jokers)."}
                 </span>
               </>
-            ) : mustDiscard ? (
+            ) : mustPick ? (
               <>
-                <p className="eyebrow">Your turn</p>
-                <h2>Discard one card</h2>
+                <p className="eyebrow">Your turn · pick</p>
+                <h2>Pick one up</h2>
                 <p className="console-copy">
-                  Pick a card from your hand below. Tap it once to send the discard.
+                  Take the top of the closed deck or the open card. Your dropped cards join the pile
+                  once you pick.
                 </p>
                 <span className="console-note">
+                  Dropped: {pendingDrop.length > 0 ? pendingDrop.map(cardLabel).join(", ") : "none"}
+                  {" · "}
                   {handTotal > 10
                     ? `${handTotal - 10} points above the show limit`
-                    : "You can show after this turn."}
+                    : "You can show at the start of your next turn."}
                 </span>
               </>
             ) : (
@@ -245,7 +266,7 @@ export function TableView({
                     ? "A bot is covering this seat."
                     : turnPlayer?.connected === false
                       ? "This seat is away; a bot will take over if they do not return."
-                      : `${turnPlayer?.name ?? "They"} ${stage === "discard" ? "is discarding" : "is taking a turn"}.`}
+                      : `${turnPlayer?.name ?? "They"} ${stage === "pick" ? "is picking a card" : "is choosing a drop"}.`}
                 </p>
               </>
             )}
@@ -253,9 +274,9 @@ export function TableView({
 
           <button
             type="button"
-            className={`pile pile-discard ${canAct ? "pile-live" : ""}`}
-            onClick={() => onDraw("open")}
-            disabled={!canAct || !snapshot.topDiscard}
+            className={`pile pile-discard ${mustPick ? "pile-live" : ""}`}
+            onClick={() => onPick("open")}
+            disabled={!mustPick || !snapshot.topDiscard}
             data-testid="draw-open"
             aria-label={
               snapshot.topDiscard
@@ -318,7 +339,19 @@ export function TableView({
           </div>
         </div>
 
-        <div className={`hand ${mustDiscard ? "hand-active" : ""}`} data-testid="hand">
+        {pendingDrop.length > 0 ? (
+          <div className="pending-drop" data-testid="pending-drop">
+            <span className="eyebrow">Dropped this turn</span>
+            <div className="pending-drop-cards">
+              {pendingDrop.map((id) => (
+                <PlayingCard key={id} id={id} size="tiny" />
+              ))}
+            </div>
+            <span className="pending-drop-hint">Joins the pile after your pick</span>
+          </div>
+        ) : null}
+
+        <div className={`hand ${canDrop ? "hand-active" : ""}`} data-testid="hand">
           {cards.length === 0 ? (
             <div className="hand-skeleton" aria-label="Waiting for your cards">
               {Array.from({ length: 13 }).map((_, index) => (
@@ -331,9 +364,10 @@ export function TableView({
                 key={id}
                 id={id}
                 size="small"
-                onClick={mustDiscard && connected ? () => onDiscard(id) : undefined}
-                disabled={!mustDiscard || !connected}
-                highlight={mustDiscard && hand?.drawnCardId === id}
+                selected={selected.includes(id)}
+                onClick={canDrop ? () => toggleCard(id) : undefined}
+                disabled={!canDrop}
+                highlight={hand?.pickedCardId === id}
                 testId={`hand-card-${id}`}
               />
             ))
@@ -343,10 +377,10 @@ export function TableView({
         <p className="hand-hint" data-testid="hand-hint">
           {!connected
             ? "Reconnecting to the table…"
-            : mustDiscard
-              ? "Tap or press a card to discard it."
-              : canAct
-                ? `Draw from the closed deck, take ${topLabel}, drop cards, or show.`
+            : canDrop
+              ? "Select cards to drop. Same-rank groups only; three or more ends your turn."
+              : mustPick
+                ? "Pick from the closed deck or take the open card to finish your turn."
                 : snapshot.phase === "playing"
                   ? `Waiting for ${turnPlayer?.name ?? "the next player"} to finish their turn.`
                   : "The next round will begin automatically."}

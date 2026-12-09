@@ -50,6 +50,7 @@ export interface GameSnapshot {
   drawCount: number;
   discardCount: number;
   topDiscard: string;
+  pendingDrop: string[];
   targetScore: number;
   jokerOnTop: boolean;
   shownBy: string;
@@ -85,6 +86,7 @@ function readSnapshot(state: LeastCountStateType): GameSnapshot {
     drawCount: state.drawCount,
     discardCount: state.discardCount,
     topDiscard: state.topDiscard,
+    pendingDrop: [...state.pendingDrop],
     targetScore: state.targetScore,
     jokerOnTop: state.jokerOnTop,
     shownBy: state.shownBy,
@@ -369,8 +371,8 @@ export function useGame() {
     async (rawCode: string, rawName: string): Promise<boolean> => {
       const code = rawCode.trim();
       const name = rawName.trim();
-      if (!code) {
-        setError("Enter the table code from your host.");
+      if (!/^\d{6}$/.test(code)) {
+        setError("Table codes are six digits. Check the code from your host.");
         return false;
       }
       if (!name) {
@@ -425,16 +427,16 @@ export function useGame() {
   }, []);
 
   const sendAction = useCallback(
-    (message: { type: string; source?: string; cardId?: string; rank?: string }) => {
+    (message: { type: string; source?: string; cardIds?: string[] }) => {
       const room = roomRef.current;
       if (!room) return;
 
       // Suppress double-clicks of the same action without dropping a legitimate
-      // draw followed immediately by a discard (different action keys).
+      // drop followed immediately by a pick (different action keys).
       const key =
-        message.type === "discard"
-          ? `discard:${message.cardId ?? ""}`
-          : `${message.type}:${message.source ?? ""}:${message.rank ?? ""}`;
+        message.type === "drop"
+          ? `drop:${[...(message.cardIds ?? [])].sort().join(",")}`
+          : `${message.type}:${message.source ?? ""}`;
       const now = Date.now();
       const last = lastActionRef.current;
       if (last && last.key === key && now - last.at < 300) return;
@@ -444,27 +446,16 @@ export function useGame() {
     [],
   );
 
-  const draw = useCallback(
+  const drop = useCallback(
+    (cardIds: string[]) => {
+      sendAction({ type: "drop", cardIds });
+    },
+    [sendAction],
+  );
+
+  const pick = useCallback(
     (source: "deck" | "open") => {
-      sendAction({ type: "draw", source });
-    },
-    [sendAction],
-  );
-
-  const discard = useCallback(
-    (cardId: string) => {
-      sendAction({ type: "discard", cardId });
-    },
-    [sendAction],
-  );
-
-  const dropOpen = useCallback(() => {
-    sendAction({ type: "drop_open" });
-  }, [sendAction]);
-
-  const dropSet = useCallback(
-    (rank: string) => {
-      sendAction({ type: "drop_set", rank });
+      sendAction({ type: "pick", source });
     },
     [sendAction],
   );
@@ -507,10 +498,8 @@ export function useGame() {
     leaveTable,
     setReady,
     startMatch,
-    draw,
-    discard,
-    dropOpen,
-    dropSet,
+    drop,
+    pick,
     show,
     copyText,
     clearError: () => setError(null),

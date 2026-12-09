@@ -38,7 +38,7 @@ export function RulesDialog({ open, onClose }: { open: boolean; onClose: () => v
       >
         <header className="modal-head">
           <div>
-            <p className="eyebrow">Rules version 2</p>
+            <p className="eyebrow">Rules version 3</p>
             <h2 id="rules-title">How Least Count works</h2>
           </div>
           <button ref={closeRef} type="button" className="icon-button" onClick={onClose}>
@@ -57,20 +57,20 @@ export function RulesDialog({ open, onClose }: { open: boolean; onClose: () => v
           </section>
 
           <section>
-            <h3>One turn, one action</h3>
-            <p>On your turn you may do exactly one of the following:</p>
+            <h3>One turn: drop, then pick</h3>
+            <p>On your turn you first drop, then pick — or show instead.</p>
             <ol>
               <li>
-                <strong>Draw and discard.</strong> Take the closed top card or the open card, then
-                discard one card from your hand.
+                <strong>Drop.</strong> Lay down one card, a same-rank group, or three or more cards
+                of one rank. Only one rank may be dropped at a time; jokers may be dropped together.
               </li>
               <li>
-                <strong>Drop the open rank.</strong> Without drawing, discard every card in your
-                hand that matches the rank of the open card.
+                <strong>Pick.</strong> After a one- or two-card drop, take the closed top card or
+                the open card. The cards you dropped join the open pile when you pick.
               </li>
               <li>
-                <strong>Drop a set.</strong> Without drawing, discard three or more cards of any one
-                rank from your hand.
+                <strong>Set drop.</strong> Dropping three or more cards of one rank ends your turn
+                without a pick.
               </li>
               <li>
                 <strong>Show.</strong> Only at the start of your turn and only when your hand total
@@ -148,8 +148,8 @@ export function RulesDialog({ open, onClose }: { open: boolean; onClose: () => v
                 counts, never card identities.
               </li>
               <li>
-                Every draw, discard, drop and show is checked by the server. The browser cannot make
-                an out-of-turn or illegal move.
+                Every drop, pick and show is checked by the server. The browser cannot make an
+                out-of-turn or illegal move.
               </li>
               <li>
                 Seeds and actions are deterministic, so a finished match can be replayed from its

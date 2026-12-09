@@ -77,7 +77,7 @@ export function PlayingCard({
         className={classes}
         onClick={onClick}
         disabled={disabled}
-        aria-label={`${cardAriaLabel(id)}${highlight ? ", just drawn" : ""}${
+        aria-label={`${cardAriaLabel(id)}${highlight ? ", just picked" : ""}${
           selected ? ", selected" : ""
         }`}
         aria-pressed={selected}

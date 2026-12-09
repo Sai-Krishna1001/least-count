@@ -86,9 +86,9 @@ function HomeView({
             <em>Show the lowest count.</em>
           </h1>
           <p className="lede">
-            A real-time card table with private hands and a server that checks every move. Draw,
-            drop sets, and show at ten points or fewer. Share a code and play a full match from a
-            laptop or a phone.
+            A real-time card table with private hands and a server that checks every move. Drop
+            first, then pick from the deck or take the open card. Show at ten points or fewer. Share
+            a six-digit code and play a full match from a laptop or a phone.
           </p>
           <div className="hero-chips" aria-label="Game facts">
             <span>2–6 players</span>
@@ -176,11 +176,16 @@ function HomeView({
                 <span>Table code</span>
                 <input
                   value={joinCode}
-                  onChange={(event) => setJoinCode(event.target.value)}
+                  onChange={(event) =>
+                    setJoinCode(event.target.value.replace(/\D/g, "").slice(0, 6))
+                  }
                   autoComplete="off"
                   autoCapitalize="none"
+                  inputMode="numeric"
+                  pattern="[0-9]{6}"
+                  maxLength={6}
                   spellCheck={false}
-                  placeholder="Paste the code"
+                  placeholder="Six-digit code"
                   className="mono-input"
                   data-testid="join-code"
                   required
@@ -209,9 +214,9 @@ function HomeView({
       </section>
 
       <section className="how" aria-label="How a round works">
-        <SectionTitle eyebrow="The shape of a round" title="Draw. Drop. Show.">
-          Thirteen cards stay in front of you. Each turn is one card in and one out, a drop, or a
-          show.
+        <SectionTitle eyebrow="The shape of a round" title="Drop. Pick. Show.">
+          Thirteen cards stay in front of you. Each turn starts with a drop, then a pick — unless a
+          set of three or more ends it on the spot.
         </SectionTitle>
         <div className="how-grid">
           <article className="how-card">
@@ -224,10 +229,10 @@ function HomeView({
           </article>
           <article className="how-card">
             <span className="how-number">02</span>
-            <h3>Draw or drop</h3>
+            <h3>Drop, then pick</h3>
             <p>
-              Take the closed top card or the open card, then discard one. Or skip the draw and drop
-              every card matching the open rank, or a set of three or more.
+              Drop one card or a same-rank group. Then pick the closed top card or take the open
+              card. Drop three or more of one rank and your turn ends without a pick.
             </p>
           </article>
           <article className="how-card">
@@ -242,7 +247,7 @@ function HomeView({
       </section>
 
       <footer className="home-foot">
-        <span>Least Count · rules version 2</span>
+        <span>Least Count · rules version 3</span>
         <span>Built for desktop and mobile · every action checked server-side</span>
       </footer>
     </div>
@@ -441,7 +446,8 @@ function LobbyView({
           <ul>
             <li>Thirteen cards each from two decks and two jokers.</li>
             <li>
-              On your turn: draw and discard, drop the open rank, drop a set of three, or show.
+              On your turn: drop one card or a same-rank group, then pick from the deck or take the
+              open card. A set of three or more ends the turn with no pick.
             </li>
             <li>Show only at the start of your turn with a hand total of 10 or fewer.</li>
             <li>If someone is strictly lower, your penalty is the highest hand total.</li>
@@ -720,10 +726,8 @@ export function GameClient() {
             status={game.status}
             notices={game.notices}
             serverNow={serverNow}
-            onDraw={game.draw}
-            onDiscard={game.discard}
-            onDropOpen={game.dropOpen}
-            onDropSet={game.dropSet}
+            onDrop={game.drop}
+            onPick={game.pick}
             onShow={game.show}
           />
           {snapshot.phase === "round_end" && snapshot.lastRound ? (
