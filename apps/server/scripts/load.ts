@@ -141,7 +141,7 @@ function act(client: LoadClient): void {
   const signature = `${state.round}:${state.turnSeat}:${state.turnStage}`;
   if (signature === client.lastSignature) return;
 
-  if (state.turnStage === "act" && client.hand?.cards.length === 13) {
+  if (state.turnStage === "drop" && client.hand?.cards.length === 13) {
     client.lastSignature = signature;
     client.lastActionAt = now();
     client.actions++;
@@ -149,20 +149,20 @@ function act(client: LoadClient): void {
       client.pendingSince = now();
       room.send("action", { type: "show" });
     } else {
+      const cardId = client.hand.cards.at(-1);
+      if (!cardId) return;
       client.pendingSince = now();
-      room.send("action", { type: "draw", source: "deck" });
+      room.send("action", { type: "drop", cardIds: [cardId] });
     }
     return;
   }
 
-  if (state.turnStage === "discard" && client.hand?.cards.length === 14) {
-    const cardId = client.hand.cards.at(-1);
-    if (!cardId) return;
+  if (state.turnStage === "pick" && client.hand?.mustPick) {
     client.lastSignature = signature;
     client.pendingSince = now();
     client.lastActionAt = now();
     client.actions++;
-    room.send("action", { type: "discard", cardId });
+    room.send("action", { type: "pick", source: "deck" });
   }
 }
 

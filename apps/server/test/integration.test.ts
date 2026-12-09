@@ -96,26 +96,26 @@ async function startMatch(
   }
 }
 
-async function drawAndDiscard(
+async function dropAndPick(
   pair: ClientPair,
   host: ClientPair,
   roundAtStart: number,
 ): Promise<void> {
   const before = hand(pair)?.cards.length ?? 0;
   // A turn can end the round. When it does, the next round may be dealt (and
-  // eliminated seats emptied) before the private hand message for the discard
+  // eliminated seats emptied) before the private hand message for the pick
   // is observed, so also accept a round/phase transition as turn completion.
   const roundOver = () =>
     host.room.state.round !== roundAtStart ||
     host.room.state.phase === "round_end" ||
     host.room.state.phase === "match_end";
 
-  pair.room.send("action", { type: "draw", source: "deck" });
-  await waitUntil(() => hand(pair)?.cards.length === before + 1 || roundOver(), "the drawn card");
-  if (roundOver()) return;
   const cardId = hand(pair)!.cards[0]!;
-  pair.room.send("action", { type: "discard", cardId });
-  await waitUntil(() => hand(pair)?.cards.length === before || roundOver(), "the discarded card");
+  pair.room.send("action", { type: "drop", cardIds: [cardId] });
+  await waitUntil(() => hand(pair)?.pendingDrop.length === 1 || roundOver(), "the pending drop");
+  if (roundOver()) return;
+  pair.room.send("action", { type: "pick", source: "deck" });
+  await waitUntil(() => hand(pair)?.cards.length === before || roundOver(), "the picked card");
 }
 
 async function playOneRound(host: ClientPair, players: Map<string, ClientPair>): Promise<void> {
@@ -125,7 +125,7 @@ async function playOneRound(host: ClientPair, players: Map<string, ClientPair>):
     guard++;
     const current = playerAtTurn(host.room, players);
     const turns = host.room.state.turnsTaken;
-    await drawAndDiscard(current, host, round);
+    await dropAndPick(current, host, round);
     await waitUntil(
       () =>
         host.room.state.turnsTaken > turns ||
@@ -162,6 +162,7 @@ describe("least count room", () => {
 
     await waitUntil(() => host.room.state.players.size === 2, "both players in the lobby");
     expect(host.room.state.hostId).toBe(host.room.sessionId);
+    expect(host.room.roomId).toMatch(/^\d{6}$/);
 
     // The host cannot start before everyone is ready.
     host.room.send("start", {});
@@ -190,7 +191,7 @@ describe("least count room", () => {
     const other = current === host ? guest : host;
 
     // Out-of-turn actions are rejected with a rule error.
-    other.room.send("action", { type: "draw", source: "deck" });
+    other.room.send("action", { type: "pick", source: "deck" });
     await waitUntil(
       () => other.errors.some((message) => /not this player's turn/i.test(message)),
       "an out-of-turn rejection",
@@ -204,12 +205,12 @@ describe("least count room", () => {
     );
 
     // Each player takes one turn; with a per-player limit of one the round ends.
-    await drawAndDiscard(current, host, host.room.state.round);
+    await dropAndPick(current, host, host.room.state.round);
     await waitUntil(
       () => host.room.state.discardCount >= 2,
       "the discarded card to reach the public pile",
     );
-    await drawAndDiscard(other, host, host.room.state.round);
+    await dropAndPick(other, host, host.room.state.round);
     await waitUntil(() => host.room.state.phase === "round_end", "the round to end");
     const result = parseJson<PublicRoundResult | null>(host.room.state.lastRound, null);
     expect(result).not.toBeNull();

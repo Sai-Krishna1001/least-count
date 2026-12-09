@@ -59,6 +59,7 @@ async function main(): Promise<void> {
   const sdk = new ColyseusSDK(SERVER_URL);
   const host = await sdk.create(ROOM_NAME, { name: "Ada" }, LeastCountState);
   console.log(`created room ${host.roomId}`);
+  assert(/^\d{6}$/.test(host.roomId), "the table code is six digits");
 
   const hostHand = watchHand(host);
   const guest = await sdk.joinById(host.roomId, { name: "Blaise" }, LeastCountState);
@@ -100,7 +101,7 @@ async function main(): Promise<void> {
   const otherErrors = isHostTurn ? guestErrors : watchErrors(host);
 
   // Server must reject an action from the player who is not on turn.
-  other.send("action", { type: "draw", source: "deck" });
+  other.send("action", { type: "pick", source: "deck" });
   await waitUntil(() => otherErrors.messages.length > 0, "out-of-turn rejection");
   assert(
     otherErrors.messages.some((message) => /not this player's turn/i.test(message)),
@@ -118,30 +119,39 @@ async function main(): Promise<void> {
     "the server rejects a show above the limit",
   );
 
-  // The player on turn draws from the hidden deck, then discards.
-  current.send("action", { type: "draw", source: "deck" });
+  // The player on turn drops one card, then picks from the hidden deck. The
+  // dropped card stays pending until the pick commits it to the discard pile.
+  const drop = currentHand.current!.cards[0]!;
+  current.send("action", { type: "drop", cardIds: [drop] });
   await waitUntil(
-    () => currentHand.current?.cards.length === 14,
-    "fourteen-card hand after drawing",
+    () =>
+      currentHand.current?.cards.length === 12 &&
+      currentHand.current.mustPick &&
+      currentHand.current.pendingDrop.length === 1,
+    "one-card drop awaiting a pick",
   );
-  const discard = currentHand.current!.cards[0]!;
-  current.send("action", { type: "discard", cardId: discard });
+  current.send("action", { type: "pick", source: "deck" });
   await waitUntil(
-    () => currentHand.current?.cards.length === 13 && currentHand.current.total >= 0,
-    "thirteen-card hand after discarding",
+    () =>
+      currentHand.current?.cards.length === 13 &&
+      !currentHand.current.mustPick &&
+      currentHand.current.pendingDrop.length === 0,
+    "thirteen-card hand after picking",
   );
   await waitUntil(
     () => host.state.discardCount >= 2 || guest.state.discardCount >= 2,
-    "the discarded card to reach the public pile",
+    "the dropped card to reach the public pile",
   );
 
-  // The hand message enriches drop/show affordances for the v2 ruleset.
-  assert(Array.isArray(currentHand.current!.droppableRanks), "droppable ranks are published");
-  assert(
-    typeof currentHand.current!.canDropOpen === "boolean",
-    "open-drop affordance is published",
-  );
+  // The hand message describes the drop-then-pick turn for the v3 ruleset.
+  assert(typeof currentHand.current!.mustPick === "boolean", "pick affordance is published");
+  assert(Array.isArray(currentHand.current!.pendingDrop), "pending drops are published");
   assert(typeof currentHand.current!.canShow === "boolean", "show affordance is published");
+  assert(
+    currentHand.current!.pickedCardId === null ||
+      typeof currentHand.current!.pickedCardId === "string",
+    "the picked card id is published",
+  );
 
   console.log("smoke OK:", {
     roomId: host.roomId,

@@ -1,22 +1,18 @@
-import { randomUUID } from "node:crypto";
-import { Room, type Client } from "colyseus";
+import { randomInt, randomUUID } from "node:crypto";
+import { Room, matchMaker, type Client } from "colyseus";
 import {
   SHOW_MAX_TOTAL,
   applyAction,
   autoTurn,
   beginNextRound,
-  cardsOfRank,
   createMatch,
-  droppableRanks,
   handTotal,
-  openRank,
   playerById,
   turnPlayer,
   type GameAction,
   type GameEvent,
   type GameOptions,
   type GameState,
-  type Rank,
   type ReplayStep,
 } from "@least-count/engine";
 import {
@@ -38,6 +34,25 @@ type Timer = { clear(): void };
 
 const TURN_LIMIT_PER_PLAYER = serverConfig.turnLimitPerPlayer;
 
+/**
+ * Six-digit table codes are reserved in-process before the room is inserted
+ * into the matchmaker driver. Reserving first means two rooms can never race
+ * to the same code, and a restarted process reuses codes only once the driver
+ * has released the old room.
+ */
+const RESERVED_ROOM_CODES = new Set<string>();
+const ROOM_CODE_ATTEMPTS = 500;
+
+function reserveRoomCode(): string {
+  for (let attempt = 0; attempt < ROOM_CODE_ATTEMPTS; attempt++) {
+    const code = String(randomInt(100_000, 1_000_000));
+    if (RESERVED_ROOM_CODES.has(code) || matchMaker.driver.has(code)) continue;
+    RESERVED_ROOM_CODES.add(code);
+    return code;
+  }
+  throw new Error("Could not allocate a six-digit table code");
+}
+
 function isTargetScore(value: number): value is TargetScore {
   return value === 100 || value === 150 || value === 200;
 }
@@ -54,6 +69,11 @@ export class LeastCountRoom extends Room<{ state: LeastCountState }> {
   private botTimers = new Map<string, Timer>();
 
   override onCreate(): void {
+    // Keep a restored six-digit code, otherwise allocate a fresh one before the
+    // matchmaker stores this room under its id.
+    if (!/^\d{6}$/.test(this.roomId)) {
+      this.roomId = reserveRoomCode();
+    }
     this.maxClients = 6;
     this.patchRate = 50;
 
@@ -213,6 +233,7 @@ export class LeastCountRoom extends Room<{ state: LeastCountState }> {
 
   override onDispose(): void {
     this.clearTurnTimer();
+    RESERVED_ROOM_CODES.delete(this.roomId);
     if (this.intermissionTimer) {
       this.intermissionTimer.clear();
       this.intermissionTimer = null;
@@ -232,7 +253,7 @@ export class LeastCountRoom extends Room<{ state: LeastCountState }> {
     state.round = 0;
     state.dealerSeat = -1;
     state.turnSeat = -1;
-    state.turnStage = "act";
+    state.turnStage = "drop";
     state.turnDeadline = 0;
     state.serverTime = Date.now();
     state.turnLimit = 0;
@@ -240,6 +261,7 @@ export class LeastCountRoom extends Room<{ state: LeastCountState }> {
     state.drawCount = 0;
     state.discardCount = 0;
     state.topDiscard = "";
+    state.pendingDrop.splice(0, state.pendingDrop.length);
     state.targetScore = this.targetScore;
     state.jokerOnTop = false;
     state.shownBy = "";
@@ -411,14 +433,10 @@ export class LeastCountRoom extends Room<{ state: LeastCountState }> {
     }
 
     let action: GameAction;
-    if (parsed.data.type === "draw") {
-      action = { type: "draw", playerId: player.id, source: parsed.data.source };
-    } else if (parsed.data.type === "discard") {
-      action = { type: "discard", playerId: player.id, cardId: parsed.data.cardId };
-    } else if (parsed.data.type === "drop_open") {
-      action = { type: "drop_open", playerId: player.id };
-    } else if (parsed.data.type === "drop_set") {
-      action = { type: "drop_set", playerId: player.id, rank: parsed.data.rank as Rank };
+    if (parsed.data.type === "drop") {
+      action = { type: "drop", playerId: player.id, cardIds: parsed.data.cardIds };
+    } else if (parsed.data.type === "pick") {
+      action = { type: "pick", playerId: player.id, source: parsed.data.source };
     } else {
       action = { type: "show", playerId: player.id };
     }
@@ -536,6 +554,7 @@ export class LeastCountRoom extends Room<{ state: LeastCountState }> {
     state.drawCount = game.drawPile.length;
     state.discardCount = game.discardPile.length;
     state.topDiscard = game.discardPile[game.discardPile.length - 1] ?? "";
+    state.pendingDrop.splice(0, state.pendingDrop.length, ...game.pendingDrop);
     state.targetScore = game.config.targetScore;
     state.jokerOnTop = game.jokerOnTop;
     state.shownBy = game.showerId ?? "";
@@ -581,29 +600,28 @@ export class LeastCountRoom extends Room<{ state: LeastCountState }> {
   private broadcastHands(events: GameEvent[]): void {
     if (!this.game) return;
     const game = this.game;
-    const drawnBy = new Map<string, string>();
+    const pickedBy = new Map<string, string>();
     for (const event of events) {
-      if (event.type === "drew") drawnBy.set(event.playerId, event.cardId ?? "");
+      if (event.type === "picked" && event.cardId) pickedBy.set(event.playerId, event.cardId);
     }
 
-    const open = openRank(game);
     const current = turnPlayer(game);
-    const canAct = game.phase === "playing" && game.turnStage === "act";
+    const playing = game.phase === "playing";
 
     for (const client of this.clients) {
       const player = this.state.players.get(client.sessionId);
       if (!player) continue;
       const cards = [...(game.hands[player.id] ?? [])];
-      const isTurn = canAct && current?.id === player.id;
-      const matchingOpen = isTurn && open ? cardsOfRank(cards, open) : [];
-      const droppable = isTurn ? droppableRanks(cards, 3) : [];
+      const isTurn = playing && current?.id === player.id;
+      const mustPick = isTurn && game.turnStage === "pick";
+      const mayDrop = isTurn && game.turnStage === "drop";
       client.send("hand", {
         cards,
         total: handTotal(cards),
-        drawnCardId: drawnBy.get(player.id) ?? null,
-        droppableRanks: droppable,
-        canDropOpen: matchingOpen.length > 0,
-        canShow: isTurn && handTotal(cards) <= SHOW_MAX_TOTAL,
+        pickedCardId: pickedBy.get(player.id) ?? null,
+        pendingDrop: isTurn ? [...game.pendingDrop] : [],
+        mustPick,
+        canShow: mayDrop && handTotal(cards) <= SHOW_MAX_TOTAL,
       });
     }
   }
@@ -620,20 +638,14 @@ export class LeastCountRoom extends Room<{ state: LeastCountState }> {
               : `${player.name} showed ${event.total} but was beaten.`,
           });
         }
-      } else if (event.type === "dropped_open") {
+      } else if (event.type === "dropped") {
         const player = this.state.players.get(event.playerId);
         if (player) {
           this.broadcast("notice", {
             level: "info",
-            message: `${player.name} dropped ${event.cardIds.length} ${event.rank}(s) matching the open card.`,
-          });
-        }
-      } else if (event.type === "dropped_set") {
-        const player = this.state.players.get(event.playerId);
-        if (player) {
-          this.broadcast("notice", {
-            level: "info",
-            message: `${player.name} dropped a set of ${event.cardIds.length} ${event.rank}s.`,
+            message: event.pickRequired
+              ? `${player.name} dropped ${event.cardIds.length} card${event.cardIds.length === 1 ? "" : "s"}.`
+              : `${player.name} dropped ${event.cardIds.length} matching cards and ends the turn.`,
           });
         }
       } else if (event.type === "player_eliminated") {
