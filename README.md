@@ -21,16 +21,15 @@ to the home screen.
 - Two decks plus two jokers. Every player gets **13 cards**; one card is open and one joker sits on
   top of the closed pile.
 - Card values: ace = 1, 2–10 face value, J/Q/K = 10, joker = **0**. Jokers are not wild.
-- On your turn, do exactly one:
-  - draw from the closed pile or take the open card, then discard one;
-  - drop every card matching the open card's rank without drawing;
-  - drop a set of three or more of one rank without drawing; or
-  - **show** if your hand totals 10 or fewer.
+- On your turn, either **show** or **drop then pick**:
+  - drop one card, or a same-rank group, then pick from the closed pile or take the open card;
+  - drop three or more cards of one rank to end your turn without picking; or
+  - **show** at the start of your turn if your hand totals 10 or fewer.
 - A show wins when no other active player is strictly lower. Ties for lowest are allowed.
 - If the show is wrong, the shower scores the **highest hand total at the table**. The lowest hand
   always scores 0; everyone else adds their own total.
 - Scores accumulate. The host picks a target of **100, 150 or 200** before the deal. Reach it and you
-  are out; the last player under the target wins.
+  are out; the last player under the target wins. Share a table with its six-digit code.
 
 Full details, including the turn limit and timeout policy, are in [docs/RULES.md](docs/RULES.md).
 
@@ -126,8 +125,9 @@ LOAD_ROOMS=20 LOAD_PLAYERS=6 LOAD_SECONDS=20 pnpm load
 
 ## How the game is protected
 
-- All rule transitions run in the Colyseus room; clients only send validated `draw`, `discard`,
-  `drop_open`, `drop_set`, `show`, `ready` and `start` intents.
+- All rule transitions run in the Colyseus room; clients only send validated `drop`, `pick`,
+  `show`, `ready` and `start` intents.
+- Table codes are unique six-digit strings reserved server-side before a room is created.
 - Hands live only on the server. They are delivered through targeted private `hand` messages, never
   in the shared schema, so a client can never observe another player's cards.
 - Turn ownership, phase, stage, card ownership, drop legality and the show threshold are re-checked

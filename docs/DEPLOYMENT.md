@@ -19,9 +19,9 @@ a Colyseus Redis presence/driver so a room and its reconnects stay pinned to one
 | Fly app | `least-count`                          | Fly.io |
 
 The deployed build was smoke-tested from a real browser: the home page reaches **Table server
-online**, two browser contexts create/join the same table, both receive 13 private cards, and a
-draw/discard turn is accepted by the Fly server with zero console errors. The installed PWA opens
-standalone in landscape. See
+online**, two browser contexts create/join the same table with a six-digit code, both receive 13
+private cards, and a drop-then-pick turn is accepted by the Fly server with zero console errors. The
+installed PWA opens standalone in landscape. See
 [Testing](TESTING.md#live-deployment-smoke).
 
 ## 1. Deploy the game server to Fly.io

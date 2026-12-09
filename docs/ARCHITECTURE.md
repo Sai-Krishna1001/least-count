@@ -41,30 +41,31 @@ Pure, dependency-free TypeScript. No sockets, timers, I/O, `Date.now()` or `Math
 
 Engine phases: `playing` → `round_end` → `playing` … → `match_end`.
 
-A turn has two stages:
+Tables:
 
-| Stage     | Meaning                                                         |
-| --------- | --------------------------------------------------------------- |
-| `act`     | The player may draw, drop, or show                              |
-| `discard` | The player drew or took the open card and must discard one card |
+| Stage  | Meaning                                                |
+| ------ | ------------------------------------------------------ |
+| `drop` | The player must drop one card or a same-rank group     |
+| `pick` | The player made a 1–2 card drop and must pick one card |
 
-Turn-ending actions are `discard`, `drop_open`, `drop_set`, and `show`. The non-client steps
-`next_round` and `auto` advance the match between rounds and on timeouts/bot turns.
+Turn-ending actions are `drop` (three or more commits immediately), `pick` (commits a 1–2 card
+pending drop), and `show`. The non-client steps `next_round` and `auto` advance the match between
+rounds and on timeouts/bot turns.
 
 ### `packages/protocol`
 
 Shared contract used by both apps:
 
 - Colyseus schema (`LeastCountState`, `PlayerState`) containing only public fields: phase, round,
-  seats, scores, hand counts, turn stage, target, top open card, draw/open pile counts, `jokerOnTop`,
-  and the current shower.
+  seats, scores, hand counts, turn stage, target, top open card, pending drop, draw/open pile counts,
+  `jokerOnTop`, and the current shower.
 - Zod validators for join options, ready/start and every action. The start message accepts an
   optional `targetScore` of 100, 150 or 200.
 - Message types: `hand` (private), `welcome`, `notice`, `error`.
-- The private `hand` message carries the player's cards, total, drawn card id, droppable ranks, and
-  `canDropOpen` / `canShow` affordances computed by the server.
+- The private `hand` message carries the player's cards, total, just-picked card id, pending drop,
+  `mustPick` and `canShow` affordances computed by the server.
 - Shared public result shape and constants (`MIN_PLAYERS`, `MAX_PLAYERS`, `ROOM_NAME`,
-  `STATE_VERSION = 2`).
+  `STATE_VERSION = 3`).
 
 Hands are deliberately absent from the schema. Adding them to shared state would leak every hand to
 every client, so the type system and a Playwright leak test guard this boundary.
@@ -74,12 +75,13 @@ every client, so the type system and a Playwright leak test guard this boundary.
 A single authoritative room class, `LeastCountRoom`.
 
 - Join: validates the name, enforces lobby capacity and the match lock, assigns the next free seat,
-  sends a private `welcome` and the current hand if a match is running.
+  sends a private `welcome` and the current hand if a match is running. Room creation reserves a
+  unique six-digit table code before the room is inserted.
 - Lobby: ready toggles, host-only start with a 100/150/200 target, host transfer when the host leaves.
 - Match: each accepted action is applied to the engine; resulting events drive notices, private hand
   updates and round/match transitions.
 - Timers use Colyseus' clock and are cleared on dispose:
-  - one turn deadline per turn (show, drop, or draw+discard auto-play),
+  - one turn deadline per turn (show, drop/pick, or set-drop auto-play),
   - an intermission deadline between rounds,
   - a bot-takeover deadline per disconnected player,
   - a periodic public server-time tick so countdowns stay honest.
@@ -108,9 +110,9 @@ and replayed on load; the client also handles automatic reconnection after a net
 explicit connecting/away/offline states.
 
 The hand comes only from the private `hand` message. The client never infers another player's cards,
-and the table only shows public counts/back faces. The table exposes the four legal turn actions from
-server-computed affordances: draw from the closed pile, take the open card, drop the open rank, drop
-a set, and show.
+and the table only shows public counts/back faces. The table exposes the legal turn actions from
+server-computed affordances: select one or more same-rank cards and drop, then pick from the closed
+pile or take the open card, plus show when the server allows it.
 
 The client is an installable PWA: `manifest.webmanifest` declares standalone display and
 `orientation: "landscape"`, icons are served from `public/icons`, and a small service worker caches

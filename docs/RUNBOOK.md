@@ -43,9 +43,9 @@ Once the Vercel GitHub app has access to the repository, `vercel git connect` en
 see [Deployment](DEPLOYMENT.md#2-deploy-the-web-app-to-vercel).
 
 After any deploy, verify a real round: create a table, join from a second device, ready both, choose
-a target, start, draw/discard, drop a set where possible, and show when the hand is low enough. Confirm
-the result and the next round. `pnpm test:live` automates the public deployment smoke (connection,
-13-card private hands, and one authoritative turn).
+a target, start, drop then pick, drop a set where possible, and show when the hand is low enough.
+Confirm the result and the next round. `pnpm test:live` automates the public deployment smoke
+(connection, six-digit code, 13-card private hands, and one authoritative turn).
 
 ## Triage
 

@@ -39,9 +39,10 @@ show is legal when attempted, and every match produces exactly one winner.
 Four Vitest integration tests spawn a real Colyseus server on a free port with fast timings and
 connect real SDK or HTTP clients:
 
-1. **Lobby, turns and transitions** — create/join, invalid action rejection, out-of-turn rejection,
-   13-card private hands, draw/open take and discard, a show rejection above the 10-point limit, a
-   turn-limit round, intermission, reconnect keeps the seat, and bot takeover after disconnect.
+1. **Lobby, turns and transitions** — create/join with a six-digit table code, invalid action rejection,
+   out-of-turn rejection, 13-card private hands, drop-then-pick, a show rejection above the 10-point
+   limit, a turn-limit round, intermission, reconnect keeps the seat, and bot takeover after
+   disconnect.
 2. **Turn-limit elimination** — repeated rounds at the turn cap apply the documented scores, eliminate
    players at the target and crown a winner.
 3. **Timeout and bot** — the 45-second (test-scaled) deadline auto-plays a complete turn, and a
@@ -57,13 +58,13 @@ Both projects run against a real Next dev server and a real Colyseus server star
 `webServer` array. No test-only shortcuts or seeded hands are used — every action goes through the
 real UI and server validation.
 
-| Project | Spec              | Coverage                                                                                                                                                                                    |
-| ------- | ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| desktop | `desktop.spec.ts` | create/join, ready/start with target, hidden-hand leak check, 13-card hands, out-of-turn banner, draw/discard, a full match to the 100-point target, winner, elimination, seed, final hands |
-| desktop | `desktop.spec.ts` | network offline → automatic reconnect, same 13 cards, no duplicate seat, full reload reclaims the seat                                                                                      |
-| desktop | `desktop.spec.ts` | home, lobby and all three target buttons fit a desktop viewport with no horizontal overflow                                                                                                 |
-| mobile  | `mobile.spec.ts`  | offline reconnect keeps the seat and hand, then a full round to the turn limit and reveal on a Pixel 7 landscape viewport, no horizontal overflow at any step                               |
-| desktop | `round.spec.ts`   | a non-terminal round reveals all 26 cards, shows the next-round countdown, and deals round two automatically                                                                                |
+| Project | Spec              | Coverage                                                                                                                                                                                      |
+| ------- | ----------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| desktop | `desktop.spec.ts` | create/join, ready/start with target, hidden-hand leak check, 13-card hands, out-of-turn banner, drop-then-pick, a full match to the 100-point target, winner, elimination, seed, final hands |
+| desktop | `desktop.spec.ts` | network offline → automatic reconnect, same 13 cards, no duplicate seat, full reload reclaims the seat                                                                                        |
+| desktop | `desktop.spec.ts` | home, lobby and all three target buttons fit a desktop viewport with no horizontal overflow                                                                                                   |
+| mobile  | `mobile.spec.ts`  | offline reconnect keeps the seat and hand, then a full round to the turn limit and reveal on a Pixel 7 landscape viewport, with no horizontal overflow and no table scrolling at any step     |
+| desktop | `round.spec.ts`   | a non-terminal round reveals all 26 cards, shows the next-round countdown, and deals round two automatically                                                                                  |
 
 The desktop/mobile suite runs with `TURN_LIMIT_PER_PLAYER=2` so each round closes after four turns
 and the match reaches 100 points in a few real rounds. The screenshots suite uses
@@ -83,16 +84,16 @@ would fail this test.
 ## 4. Load test (`pnpm load`)
 
 `apps/server/scripts/load.ts` boots a throwaway server (or targets `LOAD_URL`) and drives real
-clients through legal turns: draw from the closed deck, discard, and show when the server says the
-hand is low enough. It reports connection failures, rule errors, actions/second and acknowledgement
-latency percentiles.
+clients through legal turns: drop a card, then pick from the closed deck, and show when the server
+says the hand is low enough. It reports connection failures, rule errors, actions/second and
+acknowledgement latency percentiles.
 
-Recorded result (local, Apple Silicon, rules v2):
+Recorded result (local, Apple Silicon, rules v3):
 
 ```
 20 rooms x 6 players (120 clients) for 20s
-actions: 7,680 (379.7/s)
-ack p50 2 ms · p95 4 ms · p99 5 ms
+actions: 7,680 (380.6/s)
+ack p50 3 ms · p95 6 ms · p99 7 ms
 connection failures: 0 · state errors: 0
 ```
 
@@ -110,7 +111,7 @@ It checks:
 - the home page reports **Table server online**;
 - two browser contexts create and join one table;
 - each player has 13 unique private cards, no shared IDs, and no opponent card IDs in the DOM;
-- a draw and discard are accepted by the Fly server;
+- a drop and pick are accepted by the Fly server;
 - the browser socket targets the configured server;
 - there are zero console errors.
 
@@ -124,7 +125,7 @@ pnpm dev
 # browser 1: http://localhost:3000 → Create table
 # browser 2: open the invite link → Join
 # ready both, choose a target, start
-# draw/discard, drop a set, show when the hand allows it
+# drop then pick, drop a set, show when the hand allows it
 # reload browser 2 mid-round → seat and hand are reclaimed
 # add the site to the home screen → it opens standalone in landscape
 ```

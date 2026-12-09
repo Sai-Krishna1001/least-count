@@ -1,6 +1,6 @@
 # Least Count — Rules
 
-**Rules version:** 2  
+**Rules version:** 3  
 **Status:** Frozen for this build. The implementation, server and tests treat this document as
 authoritative.
 
@@ -9,9 +9,9 @@ authoritative.
 ## 1. Overview
 
 Least Count is a real-time, server-authoritative, hidden-information card game for **2–6 players**.
-Each player holds a private hand of **13 cards** dealt from two decks. On your turn you draw and
-discard, drop cards, or **show** a hand totalling 10 points or fewer. Players accumulate points
-across rounds; the last player under the match target wins.
+Each player holds a private hand of **13 cards** dealt from two decks. On your turn you **drop** first,
+then **pick**, or **show** a hand totalling 10 points or fewer. Players accumulate points across
+rounds; the last player under the match target wins.
 
 A round is not a race to empty your hand. It is a race to make your hand cheap enough to show before
 someone else does.
@@ -33,7 +33,8 @@ someone else does.
 
 ## 3. Players, seats, and match start
 
-- A table accepts **2–6 players**.
+- A table accepts **2–6 players**. Each table has a unique **six-digit table code**; the host shares
+  the code or the invite link that contains it.
 - Seats are numbered `0–5` in join order. Turn order is ascending seat order, wrapping from the
   highest occupied seat to the lowest, skipping eliminated players.
 - The **host** is the first player to join. If the host leaves the lobby, the next connected player
@@ -61,49 +62,46 @@ someone else does.
 
 ## 5. A turn
 
-On your turn you must do exactly one of the following four actions.
+On your turn you either **show**, or **drop then pick**. Dropping three or more cards of one rank is
+the only drop that ends the turn without a pick.
 
-### 5.1 Draw, then discard
+### 5.1 Drop
 
-1. **Draw one card**, either:
-   - the top card of the **closed draw pile** (hidden), or
-   - the top card of the **open pile** (face up).
-2. **Discard exactly one card** from your hand face up onto the open pile.
+Drop **one card**, or a **group of cards sharing one rank**. A group may contain any number of cards
+of that rank, and jokers form their own group. Suits never matter, and a joker may not join a
+numbered group.
 
-Your hand is temporarily 14 cards between the draw and the discard. You may not draw twice, discard
-without drawing, or discard a card you do not hold.
+- Dropping **three or more cards of one rank** is a **set drop**. The cards go straight onto the open
+  pile, your turn ends immediately, and you do not pick.
+- Dropping **one or two cards** starts a **pending drop**. The cards are set aside face up and stay
+  pending until you pick. They are not part of the open pile yet, so the previous open card remains
+  available to take. You may not drop a second time.
 
-### 5.2 Drop the open rank
+### 5.2 Pick
 
-Without drawing, discard **every card in your hand whose rank matches the open card**. For example,
-if the open card is `8♦`, you drop all your 8s. You must hold at least one matching card.
+After a one- or two-card drop you must pick exactly one card:
 
-The drop consumes your turn. Removing several cards at once is how a hand becomes cheap enough to
-show.
+- the top card of the **closed draw pile** (hidden), or
+- the top card of the **open pile** (face up).
 
-### 5.3 Drop a set
+The pending drop then joins the open pile face up, and your turn ends. Picking is mandatory after a
+one- or two-card drop; you cannot pass.
 
-Without drawing, discard **three or more cards of any one rank** from your hand. For example, three
-queens or four 6s. You choose the rank. The set must contain at least three cards at the moment you
-drop it.
-
-The drop consumes your turn.
-
-### 5.4 Show
-
-At the **start of your turn**, before drawing or dropping, you may **show** if the total of your hand
-is **10 points or fewer**. A show ends the round immediately; there are no final turns.
-
-A show is legal only at the start of your turn. If you have already drawn, you must finish the
-discard and wait for your next turn.
-
-If the closed draw pile is empty when a player draws from it, the open pile is reshuffled:
+If the closed draw pile is empty when you pick from it, the open pile is reshuffled:
 
 - Keep the current top open card in place.
 - Shuffle every other open-pile card into a new closed draw pile.
-- If there is nothing to reshuffle, drawing from the closed deck is not legal; the player may take
-  the open card instead. (This is unreachable with 106 cards and the configured hand sizes, but the
-  server enforces it.)
+- If there is nothing to reshuffle, picking from the closed deck is not legal; you must take the open
+  card instead. (This is unreachable with 106 cards and the configured hand sizes, but the server
+  enforces it.)
+
+### 5.3 Show
+
+At the **start of your turn**, before dropping, you may **show** if the total of your hand is
+**10 points or fewer**. A show ends the round immediately; there are no final turns.
+
+A show is legal only at the start of your turn. If you have already dropped, finish the pick and wait
+for your next turn.
 
 ## 6. Showing and scoring a round
 
@@ -142,7 +140,7 @@ A round that reaches its turn limit ends without a show:
   - 4 players → 80 turns
   - 5 players → 100 turns
   - 6 players → 120 turns
-- The limit is checked after a turn-ending action (discard, open-rank drop, or set drop). If it is
+- The limit is checked after a turn-ending action (a completed drop-and-pick or a set drop). If it is
   reached, the round ends immediately.
 - The limit guarantees every round terminates; it is part of the rules, not a test-only guard.
 
@@ -174,11 +172,13 @@ A round that reaches its turn limit ends without a show:
 - **45-second turn timeout.** The server tracks one deadline per turn. If the current player has not
   completed the turn by the deadline, the server **auto-plays the turn atomically**:
   - If the hand total is 10 or less, show.
-  - Otherwise, if a legal drop exists, take the drop that removes the most points (ties: more cards,
-    then set order).
-  - Otherwise draw the open card when it is strictly cheaper than the highest card in hand; else
-    draw from the closed deck. Then discard the highest-point card in hand, breaking ties by card ID.
-  - If the player had already drawn, simply discard the highest-point card.
+  - Otherwise drop the largest points-heavy group of three or more cards, if one exists; that set
+    ends the turn with no pick.
+  - Otherwise drop the most valuable same-rank pair (or both jokers when no pair exists); then pick
+    the open card when it is worth 4 points or fewer, else pick from the closed deck.
+  - Otherwise drop the highest-point card; then pick the open card when it is worth 4 points or
+    fewer, else pick from the closed deck.
+  - Ties are broken by more cards, then by card ID. Reshuffle rules from §5.2 apply.
 - **60-second bot takeover.** If a player is disconnected for 60 continuous seconds, the server marks
   the seat **bot-controlled** and the bot plays that seat's turns. The human may still reconnect later
   (the reconnection window is 300 seconds) and immediately regains control; the bot flag clears.
@@ -194,8 +194,8 @@ A round that reaches its turn limit ends without a show:
 
 - **Private:** the contents of every player's hand, the order of the closed draw pile, and the
   identities of face-down cards in the open pile.
-- **Public:** player names, seats, scores, hand counts, whose turn it is, whose turn stage (act or
-  discard), the top open card, draw-pile count, open-pile count, eliminated/bot/connected flags,
+- **Public:** player names, seats, scores, hand counts, whose turn it is, whose turn stage (drop or
+  pick), the top open card, draw-pile count, open-pile count, eliminated/bot/connected flags,
   round results after a round ends, and the match winner.
 - A player always sees their own hand. The server never sends another player's hand to a client.
   Hands are sent as targeted private messages, not stored in the shared room schema.
@@ -218,9 +218,9 @@ A round that reaches its turn limit ends without a show:
 | R2  | Joker value and power            | 0 points; no wild/meld/substitution power                              |
 | R3  | Hand size                        | Fixed 13 cards for every player count                                  |
 | R4  | Deal shape                       | 13 cards each, one open card, one joker on top of the closed pile      |
-| R5  | Turn options                     | Draw+discard, drop open rank, drop a 3+ set, or show                   |
-| R6  | Drop cost                        | A drop is the whole turn; no draw before or after                      |
-| R7  | Dropped card count               | Open-rank drop removes every matching card; set drop removes the rank  |
+| R5  | Turn options                     | Show, or drop then pick; a 3+ set drop ends the turn without a pick    |
+| R6  | Drop cost                        | A 1–2 card drop is pending until the mandatory pick                    |
+| R7  | Dropped card count               | Any number of one rank (or jokers); 3+ commits immediately             |
 | R8  | When a show may be made          | Only at the start of your turn, with a hand total of 10 or fewer       |
 | R9  | Tie for lowest on a show         | Allowed; tied lowest hands all score 0                                 |
 | R10 | Wrong-show penalty               | The shower scores the highest hand total at the table                  |
