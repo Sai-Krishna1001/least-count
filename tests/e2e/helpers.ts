@@ -9,7 +9,7 @@ export async function createTable(page: Page, name: string): Promise<string> {
   const code = page.getByTestId("room-code");
   await expect(code).toBeVisible();
   const roomId = (await code.textContent())?.trim() ?? "";
-  expect(roomId.length).toBeGreaterThan(0);
+  expect(roomId).toMatch(/^\d{6}$/);
   return roomId;
 }
 
@@ -71,7 +71,7 @@ export async function findTurn(pages: Page[], timeoutMs = 20_000): Promise<Page 
 
 /**
  * Plays one legal turn: shows when the server says the hand is low enough,
- * otherwise draws from the closed deck and discards the first card. This keeps
+ * otherwise drops the first card, then picks from the closed deck. This keeps
  * the hand at thirteen cards, so rounds end on the configured turn limit.
  */
 export async function playTurn(page: Page): Promise<void> {
@@ -81,13 +81,15 @@ export async function playTurn(page: Page): Promise<void> {
     return;
   }
 
-  const draw = page.getByTestId("draw-deck");
-  await expect(draw).toBeEnabled();
   const before = await cardCount(page);
-  await draw.click();
-  await expect.poll(() => cardCount(page), { timeout: 10_000 }).toBe(before + 1);
-
   await page.locator('[data-testid="hand"] [data-card-id]').first().click();
+  await page.getByTestId("drop-selected").click();
+  await expect.poll(() => cardCount(page), { timeout: 10_000 }).toBe(before - 1);
+  await expect(page.getByTestId("pending-drop")).toBeVisible();
+
+  const pick = page.getByTestId("draw-deck");
+  await expect(pick).toBeEnabled();
+  await pick.click();
   await expect.poll(() => cardCount(page), { timeout: 10_000 }).toBe(before);
 }
 
@@ -159,4 +161,27 @@ export async function expectNoHorizontalOverflow(page: Page): Promise<void> {
     metrics.scrollWidth,
     `page is ${metrics.scrollWidth}px wide in a ${metrics.innerWidth}px viewport`,
   ).toBeLessThanOrEqual(metrics.innerWidth + 1);
+}
+
+/** The table is a fixed stage: nothing on it may need scrolling to reach. */
+export async function expectTableFitsViewport(page: Page): Promise<void> {
+  const metrics = await page.evaluate(() => {
+    const panel = document.querySelector<HTMLElement>(".own-panel")?.getBoundingClientRect();
+    return {
+      scrollHeight: document.documentElement.scrollHeight,
+      scrollWidth: document.documentElement.scrollWidth,
+      innerHeight: window.innerHeight,
+      innerWidth: window.innerWidth,
+      panelBottom: panel?.bottom ?? 0,
+    };
+  });
+  expect(
+    metrics.scrollHeight,
+    `page is ${metrics.scrollHeight}px tall in a ${metrics.innerHeight}px viewport`,
+  ).toBeLessThanOrEqual(metrics.innerHeight + 1);
+  expect(
+    metrics.scrollWidth,
+    `page is ${metrics.scrollWidth}px wide in a ${metrics.innerWidth}px viewport`,
+  ).toBeLessThanOrEqual(metrics.innerWidth + 1);
+  expect(metrics.panelBottom).toBeLessThanOrEqual(metrics.innerHeight + 1);
 }

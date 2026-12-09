@@ -28,7 +28,7 @@ test("reveals every hand at the turn limit and deals the next round automaticall
     await expect(host.getByText("Target 100", { exact: true })).toBeVisible();
 
     // The e2e server ends the round after two turns per player. Both players
-    // draw and discard, so the round closes on the turn limit without a show.
+    // drop and pick, so the round closes on the turn limit without a show.
     await playUntilRoundResult([host, guest]);
 
     await expect(host.getByTestId("round-result")).toBeVisible();

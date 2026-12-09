@@ -3,6 +3,7 @@ import {
   HAND_SIZE,
   createTable,
   expectNoHorizontalOverflow,
+  expectTableFitsViewport,
   handIds,
   joinTable,
   playUntilRoundResult,
@@ -36,6 +37,7 @@ test.describe("mobile match", () => {
       await waitForHand(page);
       await waitForHand(other);
       await expectNoHorizontalOverflow(page);
+      await expectTableFitsViewport(page);
 
       // Mobile networks drop; the phone reclaims the same seat and hand.
       const cardsBefore = await handIds(page);
@@ -51,6 +53,7 @@ test.describe("mobile match", () => {
       await waitForHand(page);
       expect(await handIds(page)).toEqual(cardsBefore);
       await expect(page.getByText("Away", { exact: true })).toHaveCount(0);
+      await expectTableFitsViewport(page);
 
       // Play the round out to the turn limit, then confirm both hands are
       // revealed and the next deal is scheduled.
@@ -60,6 +63,34 @@ test.describe("mobile match", () => {
       await expectNoHorizontalOverflow(page);
       await expect(page.locator(".result-hand .playing-card")).toHaveCount(HAND_SIZE * 2);
       await expect(page.getByTestId("next-round-countdown")).toBeVisible();
+    } finally {
+      await otherContext.close();
+    }
+  });
+
+  test("keeps the whole table on one screen across phone sizes", async ({ browser, page }) => {
+    test.setTimeout(120_000);
+    const otherContext = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+    const other = await otherContext.newPage();
+
+    try {
+      const roomId = await createTable(page, "Ada");
+      await joinTable(other, roomId, "Blaise");
+      await readyUp(page);
+      await readyUp(other);
+      await startMatch(page, 100);
+      await waitForHand(page);
+      await waitForHand(other);
+
+      for (const size of [
+        { width: 390, height: 844 },
+        { width: 412, height: 915 },
+        { width: 667, height: 375 },
+        { width: 915, height: 412 },
+      ]) {
+        await page.setViewportSize(size);
+        await expectTableFitsViewport(page);
+      }
     } finally {
       await otherContext.close();
     }

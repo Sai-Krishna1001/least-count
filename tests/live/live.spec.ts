@@ -53,11 +53,13 @@ test("live deployment connects to the game server and plays a server-authoritati
     const first = await findTurn([host, guest]);
     expect(first).not.toBeNull();
     const before = await handIds(first!);
-    await first!.getByTestId("draw-deck").click();
-    await expect(first!.locator('[data-testid="hand"] [data-card-id]')).toHaveCount(HAND_SIZE + 1);
-    const drawn = await handIds(first!);
-    expect(before.every((card) => drawn.includes(card))).toBe(true);
     await first!.locator('[data-testid="hand"] [data-card-id]').first().click();
+    await first!.getByTestId("drop-selected").click();
+    await expect(first!.locator('[data-testid="hand"] [data-card-id]')).toHaveCount(HAND_SIZE - 1);
+    await expect(first!.getByTestId("pending-drop")).toBeVisible();
+    const dropped = await handIds(first!);
+    expect(before.some((card) => !dropped.includes(card))).toBe(true);
+    await first!.getByTestId("draw-deck").click();
     await expect(first!.locator('[data-testid="hand"] [data-card-id]')).toHaveCount(HAND_SIZE);
 
     const server = (process.env.NEXT_PUBLIC_GAME_SERVER_URL ?? "https://least-count.fly.dev")

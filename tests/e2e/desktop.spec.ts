@@ -3,6 +3,7 @@ import {
   HAND_SIZE,
   createTable,
   expectNoHorizontalOverflow,
+  expectTableFitsViewport,
   findTurn,
   handIds,
   joinTable,
@@ -35,6 +36,7 @@ test.describe("desktop match", () => {
       await readyUp(guest);
       await startMatch(host, 100);
       await waitForHand(guest);
+      await expectTableFitsViewport(host);
 
       // Each browser only has its own private hand in the DOM. The shared
       // player panels render card backs with no card identity at all.
@@ -59,7 +61,7 @@ test.describe("desktop match", () => {
       const second = first === host ? guest : host;
       await expect(second.getByTestId("turn-banner")).not.toContainText("Your turn");
 
-      // A full turn: draw one card, then discard one back down to thirteen.
+      // A full turn: drop one card, then pick one back up to thirteen.
       await playTurn(first!);
       await expect(first!.locator('[data-testid="hand"] [data-card-id]')).toHaveCount(HAND_SIZE);
 
